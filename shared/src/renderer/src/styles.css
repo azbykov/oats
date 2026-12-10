@@ -476,3 +476,22 @@ html.pill body {
   background: color-mix(in oklab, var(--color-ink-accent) 10%, transparent);
   cursor: default;
 }
+
+/* ---------- Settings ---------- */
+/* Dashed line between rows of a settings card, in the theme's hairline colour. */
+.settings-divider {
+  height: 1px;
+  background-image: repeating-linear-gradient(90deg, var(--hairline) 0 4px, transparent 4px 8px);
+}
+/* The row a link to a setting (`?setting=`) points at glows for a moment. */
+@keyframes settings-target {
+  from {
+    background: var(--fill-accent-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+[data-settings-target] {
+  animation: settings-target 1.6s ease-out;
+}

@@ -23,5 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keepAudioBackup: true,
   detectMeetings: true,
   setupCompleted: false,
-  ignoredMeetingApps: []
+  ignoredMeetingApps: [],
+  showSoloEvents: true,
+  menuBarMeeting: false
 }

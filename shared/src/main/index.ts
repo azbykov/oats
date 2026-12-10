@@ -11,6 +11,8 @@ import {
   session,
   shell
 } from 'electron'
+import { loginItem, openLoginItemSettings, setLoginItem } from './login-item'
+import { setMenuBarMeeting } from './menubar'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type {
@@ -34,6 +36,7 @@ import {
   disconnectAccount,
   listAccounts,
   setAppPassword,
+  resetCalendarChoices,
   setCalendarEnabled
 } from './accounts'
 import { abort, chat, enhance, listOpenAIModels } from './ai'
@@ -372,6 +375,10 @@ function setupIpc() {
   ipcMain.handle('accounts:set-calendar', (_e, id: string, calendarId: string, enabled: boolean) =>
     setCalendarEnabled(id, calendarId, enabled)
   )
+  ipcMain.handle('accounts:reset-calendars', () => resetCalendarChoices())
+  ipcMain.on('menubar:meeting', (_e, text: string | null) =>
+    setMenuBarMeeting(text, () => withMainWindow((w) => w.webContents.send('menu:home')))
+  )
 
   // What an app leaves out (Product.features) has no handlers at all; its window doesn't ask.
   if (features.notion) {
@@ -385,6 +392,9 @@ function setupIpc() {
     ipcMain.handle('notion:page', (_e, noteId: string) => notionPage(noteId))
   }
 
+  ipcMain.handle('login-item:get', () => loginItem())
+  ipcMain.handle('login-item:set', (_e, open: boolean) => setLoginItem(open))
+  ipcMain.on('login-item:open-settings', () => openLoginItemSettings())
   ipcMain.handle('media:system-audio-mode', () =>
     process.platform === 'win32' ? 'loopback' : coreAudioTap ? 'tap' : 'screen'
   )

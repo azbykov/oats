@@ -14,6 +14,7 @@ import type {
   EnhanceRequest,
   Integration,
   IntegrationProvider,
+  LoginItem,
   MeetingApp,
   MeetingStart,
   MicInput,
@@ -106,6 +107,10 @@ const api = {
   setCalendarEnabled: (id: string, calendarId: string, enabled: boolean): Promise<void> =>
     ipcRenderer.invoke('accounts:set-calendar', id, calendarId, enabled),
   setAppPassword: (id: string, password: string): Promise<void> => ipcRenderer.invoke('accounts:app-password', id, password),
+  /** Every calendar shown again, as when the account was connected. */
+  resetCalendars: (): Promise<void> => ipcRenderer.invoke('accounts:reset-calendars'),
+  /** The text of the menu bar item (macOS); null removes it. */
+  setMenuBarMeeting: (text: string | null) => ipcRenderer.send('menubar:meeting', text),
   onAccountsChanged: (cb: (accounts: Account[]) => void) => on('accounts:changed', cb),
   listIntegrations: (): Promise<Integration[]> => ipcRenderer.invoke('integrations:list'),
   integrationProviders: (): Promise<Record<IntegrationProvider, boolean>> => ipcRenderer.invoke('integrations:providers'),
@@ -119,6 +124,9 @@ const api = {
   saveToNotion: (req: NotionSaveRequest): Promise<NotionPageRef> => ipcRenderer.invoke('notion:save', req),
   /** The Notion page the note was saved to, if any. */
   notionPage: (noteId: string): Promise<NotionPageRef | null> => ipcRenderer.invoke('notion:page', noteId),
+  getLoginItem: (): Promise<LoginItem> => ipcRenderer.invoke('login-item:get'),
+  setLoginItem: (open: boolean): Promise<LoginItem> => ipcRenderer.invoke('login-item:set', open),
+  openLoginItemSettings: () => ipcRenderer.send('login-item:open-settings'),
   getSystemAudioMode: (): Promise<'tap' | 'screen' | 'loopback'> => ipcRenderer.invoke('media:system-audio-mode'),
   getPermissions: (): Promise<Permissions> => ipcRenderer.invoke('permissions:status'),
   requestPermission: (kind: PermissionKind): Promise<PermissionState> => ipcRenderer.invoke('permissions:request', kind),
@@ -131,7 +139,7 @@ const api = {
   getUpdate: (): Promise<UpdateState | null> => ipcRenderer.invoke('update:get'),
   onUpdate: (cb: (state: UpdateState) => void) => on('update:state', cb),
   installUpdate: () => ipcRenderer.send('update:install'),
-  onMenu: (name: 'new-note' | 'search' | 'settings' | 'focus', cb: () => void) => on(`menu:${name}`, cb)
+  onMenu: (name: 'new-note' | 'search' | 'settings' | 'focus' | 'home', cb: () => void) => on(`menu:${name}`, cb)
 }
 
 export type OatsApi = typeof api

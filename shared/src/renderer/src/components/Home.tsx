@@ -2,6 +2,7 @@ import { CalendarPlus, Video } from 'lucide-react'
 import type { CalendarEvent } from '../../../common/types'
 import { timeLabel } from '../lib/format'
 import { shortcut } from '../lib/platform'
+import { upcomingEvents } from '../lib/upcoming'
 import { useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
 import { NoteList } from './NoteList'
@@ -79,7 +80,8 @@ function ComingUp() {
   const hasCalendar = useStore((s) => !!s.data!.settings.icsUrl || s.accounts.length > 0)
   const navigate = useStore((s) => s.navigate)
 
-  const upcoming = events.filter((e) => new Date(e.end).getTime() > Date.now())
+  const showSoloEvents = useStore((s) => s.data!.settings.showSoloEvents)
+  const upcoming = upcomingEvents(events, { showSoloEvents })
   const byDay = new Map<string, CalendarEvent[]>()
   for (const e of upcoming) {
     const key = new Date(e.start).toDateString()
@@ -100,7 +102,7 @@ function ComingUp() {
               <div className="text-[14px] font-medium text-ink-primary">Connect your calendar</div>
               <div className="text-[12px] text-ink-tertiary">See upcoming meetings and start notes in one click.</div>
             </div>
-            <Button variant="outline" onClick={() => navigate({ view: 'settings', tab: 'accounts' })}>
+            <Button variant="outline" onClick={() => navigate({ view: 'settings', tab: 'calendar', setting: 'accounts' })}>
               Connect
             </Button>
           </div>
@@ -110,8 +112,14 @@ function ComingUp() {
             <button
               key={error}
               type="button"
-              // Feed errors are fixed in the Calendar tab, account ones (sign in again) in Accounts.
-              onClick={() => navigate({ view: 'settings', tab: error.startsWith('Calendar feed:') ? 'calendar' : 'accounts' })}
+              // Feed errors are fixed at the feed's row, account ones (sign in again) at the accounts.
+              onClick={() =>
+                navigate({
+                  view: 'settings',
+                  tab: 'calendar',
+                  setting: error.startsWith('Calendar feed:') ? 'calendar-feed' : 'accounts'
+                })
+              }
               className="block w-full cursor-default rounded-lg px-2 py-1 text-left text-[13px] text-ink-danger hover:bg-fill-soft"
             >
               {error}

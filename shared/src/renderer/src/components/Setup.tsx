@@ -17,7 +17,7 @@ import { useStore } from '../lib/store'
 import { AccountsSettings } from './Accounts'
 import { GrainSpinner } from './Logo'
 import { PermissionRow } from './Permissions'
-import { ExtLink, input, WhisperModels } from './SettingsView'
+import { ExtLink, input, WhisperModels } from './settings/controls'
 import { Button, IconButton } from './ui'
 import { localTranscription, product } from '../lib/product'
 

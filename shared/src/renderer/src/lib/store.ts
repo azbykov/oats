@@ -21,7 +21,10 @@ export type Route =
   | { view: 'note'; id: string }
   | { view: 'folder'; id: string }
   | { view: 'templates' }
-  | { view: 'settings'; tab?: 'general' | 'setup' | 'accounts' | 'integrations' | 'ai' | 'transcription' | 'calendar' }
+  /** `setting` scrolls to that row (an id from the settings registry) and marks it. */
+  | { view: 'settings'; tab?: SettingsPage; setting?: string }
+
+export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'ai' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
 
@@ -142,7 +145,13 @@ export const useStore = create<State>((set, get) => {
       set({ data, accounts, integrations })
     },
     openSetup: (setupStep) => set({ setupStep }),
-    navigate: (route) => set((s) => ({ route, history: [...s.history, s.route].slice(-50) })),
+    // Moving between settings pages replaces the page instead of stacking it, so Back leaves settings in one step.
+    navigate: (route) =>
+      set((s) =>
+        s.route.view === 'settings' && route.view === 'settings'
+          ? { route }
+          : { route, history: [...s.history, s.route].slice(-50) }
+      ),
     back: () =>
       set((s) => {
         const history = [...s.history]

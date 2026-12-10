@@ -29,6 +29,15 @@ export type PermissionKind = 'microphone' | 'systemAudio'
 export type PermissionState = 'granted' | 'denied' | 'not-determined' | 'unknown'
 export type Permissions = Record<PermissionKind, PermissionState>
 
+/** Whether the app opens when the user logs in, as the system's login items have it. */
+export interface LoginItem {
+  /** False in a dev run and where the system has no login items we can set. */
+  available: boolean
+  open: boolean
+  /** macOS: added, but waiting to be allowed in System Settings → Login Items. */
+  needsApproval: boolean
+}
+
 /** A call app detected using the microphone. */
 export interface MeetingApp {
   bundleId: string
@@ -315,6 +324,10 @@ export interface Settings {
   detectMeetings: boolean
   /** Bundle ids of apps the user chose never to be asked about. */
   ignoredMeetingApps: string[]
+  /** Coming up lists events with nobody invited and no video link too (focus time, reminders). */
+  showSoloEvents: boolean
+  /** macOS: the next meeting and the time until it starts, in the menu bar. */
+  menuBarMeeting: boolean
 }
 
 export interface ChatMessage {

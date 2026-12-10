@@ -92,7 +92,7 @@ export function AudioMenu({ live }: { live: boolean }) {
             type="button"
             onClick={() => {
               close()
-              navigate({ view: 'settings', tab: 'transcription' })
+              navigate({ view: 'settings', tab: 'transcription', setting: 'microphone' })
             }}
             className="mt-2 w-full cursor-default rounded-lg px-1.5 py-1 text-left text-[12px] text-ink-accent hover:bg-fill-soft"
           >
