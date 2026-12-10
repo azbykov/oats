@@ -1,18 +1,15 @@
-import { ArrowUp, FileText, Square, Sparkles, X } from 'lucide-react'
+import { ArrowUp, FileText, RotateCcw, Square, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import type { ChatMessage, ChatScope, Note } from '../../../common/types'
-import { streamChat } from '../lib/ai'
-import { dayLabel, fullDate, noteTitle } from '../lib/format'
+import type { ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
+import { historyFor, retryChat, sendChat, unanswered } from '../lib/chat'
+import { dayLabel, noteTitle } from '../lib/format'
 import { markdownToHtml } from '../lib/markdown'
-import { chatContext } from '../lib/retrieval'
 import { useStore } from '../lib/store'
 import { GrainSpinner } from './Logo'
 import { IconButton } from './ui'
 
-type Message = ChatMessage & {
-  /** How many meetings the answer was given, out of how many searched. */
-  read?: { count: number; of: number }
-}
+/** A saved message, or the answer still on its way (`streaming`). */
+type Shown = Pick<ChatTurn, 'role' | 'content' | 'read' | 'status' | 'error' | 'recipe'> & { streaming?: boolean }
 
 const CITE = /meeting:\/\/([\w-]+)/g
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -53,12 +50,11 @@ export function ChatDock({
   const allNotes = useStore((s) => s.data!.notes)
   const folderName = useStore((s) => s.data!.folders.find((f) => f.id === folderId)?.name)
   const [input, setInput] = useState('')
-  const [messages, setMessages] = useState<Message[]>([])
-  // Each meeting keeps its citation ref for the whole conversation, so earlier answers stay linked.
-  const refs = useRef(new Map<string, string>())
+  // The chat open in the panel; null until the first question of a new chat.
+  const [chatId, setChatId] = useState<string | null>(null)
+  const chat = useStore((s) => (chatId ? s.data!.chats.find((c) => c.id === chatId) : undefined))
+  const stream = useStore((s) => (chatId ? s.chatStreams[chatId] : undefined))
   const [open, setOpen] = useState(false)
-  const [streaming, setStreaming] = useState<{ abort: () => void } | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [recipeIndex, setRecipeIndex] = useState(0)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -72,88 +68,38 @@ export function ChatDock({
     [recipes, slashQuery]
   )
 
+  const messages: Shown[] = useMemo(
+    () => [
+      ...(chat?.messages ?? []),
+      ...(stream ? [{ role: 'assistant' as const, content: stream.content, read: stream.read, streaming: true }] : [])
+    ],
+    [chat?.messages, stream]
+  )
+  const pending = unanswered(chat, !!stream)
+  const truncated = useMemo(() => !!chat && historyFor(chat.messages).truncated, [chat])
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
-  }, [messages])
+  }, [messages, pending])
 
+  // A ref in the answers (m1, m2…) → the note it cites; a deleted note has none and stays plain text.
   const byRef = useMemo(() => {
     const byId = new Map(allNotes.map((n) => [n.id, n]))
     const out = new Map<string, Note>()
-    for (const [id, ref] of refs.current) {
+    for (const [id, ref] of Object.entries(chat?.refs ?? {})) {
       const note = byId.get(id)
       if (note) out.set(ref, note)
     }
     return out
-    // refs only grow when a message is sent, which also changes `messages`.
-  }, [allNotes, messages])
+  }, [allNotes, chat?.refs])
 
-  const refFor = (id: string) => {
-    let ref = refs.current.get(id)
-    if (!ref) {
-      ref = `m${refs.current.size + 1}`
-      refs.current.set(id, ref)
-    }
-    return ref
-  }
-
-  const send = async (text: string) => {
-    if (!text.trim() || streaming) return
-    const notes = useStore.getState().data!.notes
-    const pool =
-      scope === 'note'
-        ? notes.filter((n) => n.id === noteId)
-        : scope === 'folder'
-          ? notes.filter((n) => n.folderIds.includes(folderId!))
-          : notes
-    const history: Message[] = [...messages, { role: 'user', content: text.trim() }]
-    // Earlier questions steer the search too, for follow-ups like "and what did she say about it?"
-    const question = history
-      .filter((m) => m.role === 'user')
-      .slice(-3)
-      .map((m) => m.content)
-      .join('\n')
-    setMessages([...history, { role: 'assistant', content: '' }])
+  const send = (text: string, recipe?: Recipe) => {
+    if (!text.trim() || stream) return
+    const id = sendChat({ chatId, scope, noteId, folderId, text, recipe })
+    if (!id) return
+    setChatId(id)
     setInput('')
     setOpen(true)
-    setError(null)
-    // Passages found by meaning, when the local model is downloaded (Settings → AI).
-    let cancelled = false
-    setStreaming({
-      abort: () => {
-        cancelled = true
-        setStreaming(null)
-        setMessages((m) => m.slice(0, -1))
-      }
-    })
-    const semantic =
-      scope === 'note' || !pool.length
-        ? null
-        : await window.oats.semanticSearch(question, pool.map((n) => n.id), 60).catch(() => null)
-    if (cancelled) return
-    const context = chatContext(pool, question, refFor, scope === 'note' ? { perMeeting: Infinity } : { semantic })
-    const read = scope === 'note' ? undefined : { count: context.length, of: pool.length }
-    setMessages((m) => [...m.slice(0, -1), { role: 'assistant', content: '', read }])
-    const s = streamChat(
-      {
-        messages: history.map(({ role, content }) => ({ role, content })),
-        context,
-        scope,
-        folderName,
-        searched: pool.length,
-        today: fullDate(new Date().toISOString())
-      },
-      {
-        onDelta: (_d, full) =>
-          setMessages((m) => [...m.slice(0, -1), { role: 'assistant', content: full, read }])
-      }
-    )
-    setStreaming(s)
-    s.promise
-      .catch((err: Error) => {
-        setError(err.message)
-        setMessages((m) => (m.at(-1)?.content ? m : m.slice(0, -1)))
-      })
-      .finally(() => setStreaming(null))
   }
 
   const openCitation = (e: MouseEvent) => {
@@ -165,12 +111,12 @@ export function ChatDock({
 
   const pickRecipe = (i: number) => {
     const r = matches[i]
-    if (r) send(r.prompt)
+    if (r) send(r.prompt, r)
   }
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-6 pb-5">
-      {open && messages.length > 0 && (
+      {open && chat && messages.length > 0 && (
         <div className="pointer-events-auto mb-3 flex max-h-[55vh] w-full max-w-2xl flex-col rounded-2xl border border-hairline bg-surface-elevated shadow-xl">
           <div className="flex items-center justify-between border-b border-hairline px-4 py-2">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink-tertiary">
@@ -185,11 +131,11 @@ export function ChatDock({
               <button
                 type="button"
                 className="cursor-default rounded-md px-2 py-0.5 text-[12px] text-ink-tertiary hover:bg-fill-soft hover:text-ink-primary"
+                // The chat stays saved, and an answer still coming is finished and saved too.
                 onClick={() => {
-                  streaming?.abort()
-                  refs.current.clear()
-                  setMessages([])
-                  setError(null)
+                  setChatId(null)
+                  setInput('')
+                  inputRef.current?.focus()
                 }}
               >
                 New chat
@@ -206,41 +152,25 @@ export function ChatDock({
           >
             {messages.map((m, i) =>
               m.role === 'user' ? (
-                <div key={i} className="flex justify-end">
-                  <div className="max-w-[80%] rounded-2xl rounded-br-md bg-fill-soft px-3.5 py-2 text-[14px] text-ink-primary">
+                <div key={i} className="flex flex-col items-end gap-1">
+                  {m.recipe && <span className="text-[11px] text-ink-tertiary">/{m.recipe}</span>}
+                  <div className="max-w-[80%] rounded-2xl rounded-br-md bg-fill-soft px-3.5 py-2 text-[14px] whitespace-pre-wrap text-ink-primary">
                     {m.content}
                   </div>
                 </div>
               ) : (
-                <div key={i}>
-                  {m.read && (
-                    <div className="mb-1.5 text-[12px] text-ink-tertiary">
-                      {m.read.of === 0
-                        ? 'No meetings to search yet'
-                        : m.read.count < m.read.of
-                          ? `Read ${m.read.count} most relevant of ${m.read.of} meetings`
-                          : `Read ${m.read.of} meeting${m.read.of === 1 ? '' : 's'}`}
-                    </div>
-                  )}
-                  {m.content ? (
-                    <div
-                      className="markdown-chat text-[14px] leading-relaxed text-ink-primary"
-                      dangerouslySetInnerHTML={{ __html: answerHtml(m.content, byRef) }}
-                    />
-                  ) : (
-                    <div className="flex items-center gap-2 text-[14px] text-ink-secondary">
-                      <GrainSpinner />
-                      <span className="shimmer-text">
-                        {scope !== 'note' && !m.read ? 'Searching your meetings…' : 'Thinking…'}
-                      </span>
-                    </div>
-                  )}
-                  {!(streaming && i === messages.length - 1) && <Sources notes={citedNotes(m.content, byRef)} />}
-                </div>
+                <Answer key={i} message={m} scope={scope} byRef={byRef} />
               )
             )}
-            {error && <p className="text-[13px] text-ink-danger">{error}</p>}
+            {pending && chatId && (
+              <Unanswered why={pending} onRetry={() => retryChat(chatId)} />
+            )}
           </div>
+          {truncated && (
+            <div className="border-t border-hairline px-5 py-1.5 text-[11px] text-ink-tertiary">
+              Only the latest messages are sent
+            </div>
+          )}
         </div>
       )}
 
@@ -308,8 +238,8 @@ export function ChatDock({
               }}
               className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[22px] text-ink-primary caret-fill-accent outline-none placeholder:text-ink-tertiary"
             />
-            {streaming ? (
-              <IconButton label="Stop" className="rounded-full bg-fill-soft" onClick={streaming.abort}>
+            {stream ? (
+              <IconButton label="Stop" className="rounded-full bg-fill-soft" onClick={stream.stop}>
                 <Square size={12} fill="currentColor" />
               </IconButton>
             ) : (
@@ -326,6 +256,57 @@ export function ChatDock({
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+function Answer({ message: m, scope, byRef }: { message: Shown; scope: ChatScope; byRef: Map<string, Note> }) {
+  return (
+    <div>
+      {m.read && (
+        <div className="mb-1.5 text-[12px] text-ink-tertiary">
+          {m.read.of === 0
+            ? 'No meetings to search yet'
+            : m.read.count < m.read.of
+              ? `Read ${m.read.count} most relevant of ${m.read.of} meetings`
+              : `Read ${m.read.of} meeting${m.read.of === 1 ? '' : 's'}`}
+        </div>
+      )}
+      {m.content ? (
+        <div
+          className="markdown-chat text-[14px] leading-relaxed text-ink-primary"
+          dangerouslySetInnerHTML={{ __html: answerHtml(m.content, byRef) }}
+        />
+      ) : (
+        m.streaming && (
+          <div className="flex items-center gap-2 text-[14px] text-ink-secondary">
+            <GrainSpinner />
+            <span className="shimmer-text">{scope !== 'note' && !m.read ? 'Searching your meetings…' : 'Thinking…'}</span>
+          </div>
+        )
+      )}
+      {m.status === 'cancelled' && <div className="mt-1.5 text-[12px] text-ink-tertiary">Stopped</div>}
+      {m.status === 'error' && (
+        <div className="mt-1.5 text-[13px] text-ink-danger">{m.error ?? 'The answer didn’t come.'}</div>
+      )}
+      {!m.streaming && <Sources notes={citedNotes(m.content, byRef)} />}
+    </div>
+  )
+}
+
+/** Retry under the last answer when it was stopped or failed, or under a question whose answer never came. */
+function Unanswered({ why, onRetry }: { why: 'interrupted' | 'stopped' | 'error'; onRetry: () => void }) {
+  return (
+    <div className="-mt-2 flex items-center gap-2 text-[13px]">
+      {why === 'interrupted' && <span className="text-ink-tertiary">The answer didn’t finish</span>}
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex cursor-default items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-ink-secondary hover:bg-fill-soft hover:text-ink-primary"
+      >
+        <RotateCcw size={12} />
+        Retry
+      </button>
     </div>
   )
 }

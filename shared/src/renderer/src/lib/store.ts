@@ -4,6 +4,8 @@ import type {
   Account,
   AppData,
   CalendarEvent,
+  Chat,
+  ChatTurn,
   Folder,
   Integration,
   MeetingApp,
@@ -27,6 +29,16 @@ export type Route =
 export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'ai' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
+
+/** An answer on its way; it lives here, not in the chat panel, so it carries on when the panel closes. */
+export interface ChatStream {
+  /** The text so far. */
+  content: string
+  /** Set once the search is done (not in a note's chat, which reads only that note). */
+  read?: { count: number; of: number }
+  /** Stops the answer; what came so far is saved as a stopped answer. */
+  stop: () => void
+}
 
 interface State {
   data: AppData | null
@@ -63,6 +75,8 @@ interface State {
   diarizing: Record<string, { status: 'running' | 'error'; message?: string }>
   /** Call apps currently using the microphone (meeting detection). */
   meetingApps: MeetingApp[]
+  /** Answers being written, by chat id. */
+  chatStreams: Record<string, ChatStream>
 
   load: () => Promise<void>
   navigate: (route: Route) => void
@@ -91,6 +105,16 @@ interface State {
   deleteFolder: (id: string) => void
   toggleNoteFolder: (noteId: string, folderId: string) => void
 
+  createChat: (init: Pick<Chat, 'title' | 'scope' | 'noteId' | 'folderId'>) => Chat
+  /** Changes the chat itself (title, refs, model), not its messages. */
+  updateChat: (id: string, patch: Partial<Omit<Chat, 'id' | 'messages'>>) => void
+  /** Adds a message at the end; the chat moves to the top of the list. */
+  addChatTurn: (id: string, turn: ChatTurn) => void
+  /** Takes off the last message: Retry drops the answer it replaces. */
+  dropLastChatTurn: (id: string) => void
+  setChatStream: (id: string, stream: ChatStream | null) => void
+  patchChatStream: (id: string, patch: Partial<ChatStream>) => void
+
   saveTemplate: (t: Template) => void
   deleteTemplate: (id: string) => void
   updateSettings: (patch: Partial<Settings>) => void
@@ -117,6 +141,8 @@ export const useStore = create<State>((set, get) => {
   }
   const mapNote = (id: string, fn: (n: Note) => Note) =>
     mutate((d) => ({ ...d, notes: d.notes.map((n) => (n.id === id ? fn(n) : n)) }))
+  const mapChat = (id: string, fn: (c: Chat) => Chat) =>
+    mutate((d) => ({ ...d, chats: d.chats.map((c) => (c.id === id ? fn(c) : c)) }))
 
   return {
     data: null,
@@ -135,6 +161,7 @@ export const useStore = create<State>((set, get) => {
     enhancing: 0,
     diarizing: {},
     meetingApps: [],
+    chatStreams: {},
 
     load: async () => {
       const [data, accounts, integrations] = await Promise.all([
@@ -241,6 +268,30 @@ export const useStore = create<State>((set, get) => {
           ? n.folderIds.filter((f) => f !== folderId)
           : [...n.folderIds, folderId]
       })),
+
+    createChat: (init) => {
+      const chat: Chat = { id: uid(), messages: [], refs: {}, createdAt: now(), updatedAt: now(), ...init }
+      mutate((d) => ({ ...d, chats: [chat, ...d.chats] }))
+      return chat
+    },
+    updateChat: (id, patch) => mapChat(id, (c) => ({ ...c, ...patch })),
+    addChatTurn: (id, turn) =>
+      mutate((d) => {
+        const chat = d.chats.find((c) => c.id === id)
+        if (!chat) return d
+        const next = { ...chat, messages: [...chat.messages, turn], updatedAt: now() }
+        return { ...d, chats: [next, ...d.chats.filter((c) => c.id !== id)] }
+      }),
+    dropLastChatTurn: (id) => mapChat(id, (c) => ({ ...c, messages: c.messages.slice(0, -1) })),
+    setChatStream: (id, stream) =>
+      set((s) => {
+        const chatStreams = { ...s.chatStreams }
+        if (stream) chatStreams[id] = stream
+        else delete chatStreams[id]
+        return { chatStreams }
+      }),
+    patchChatStream: (id, patch) =>
+      set((s) => (s.chatStreams[id] ? { chatStreams: { ...s.chatStreams, [id]: { ...s.chatStreams[id], ...patch } } } : {})),
 
     saveTemplate: (t) =>
       mutate((d) => ({
