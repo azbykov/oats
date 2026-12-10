@@ -1,8 +1,9 @@
-import { FileText, Folder, Search, Sparkles, SquarePen } from 'lucide-react'
+import { FileText, Folder, Search, Settings2, Sparkles, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { SemanticHit } from '../../../common/types'
 import { dayLabel, noteTitle } from '../lib/format'
 import { useStore } from '../lib/store'
+import { searchSettings } from './settings/registry'
 
 type Result = {
   key: string
@@ -141,7 +142,20 @@ export function SearchDialog() {
         added++
       }
     }
-    return out
+    // Settings that match go on top under their own heading (a few at most), the rest under "Notes";
+    // choosing one opens its page at the row.
+    const settings: Result[] = searchSettings(query, data.settings)
+      .slice(0, 6)
+      .map((s, i) => ({
+        key: `setting-${s.page}-${s.setting ?? ''}`,
+        icon: <Settings2 size={15} />,
+        title: s.title,
+        subtitle: s.subtitle,
+        run: () => navigate({ view: 'settings', tab: s.page, setting: s.setting }),
+        group: i === 0 ? 'Settings' : undefined
+      }))
+    if (settings.length && out[0] && !out[0].group) out[0] = { ...out[0], group: 'Notes' }
+    return [...settings, ...out]
   }, [q, data, found, related])
 
   if (!open) return null
@@ -178,7 +192,7 @@ export function SearchDialog() {
               }
               if (e.key === 'Enter') choose(results[index])
             }}
-            placeholder="Search notes, transcripts and folders"
+            placeholder="Search notes, transcripts, folders and settings"
             className="h-12 flex-1 bg-transparent text-[15px] text-ink-primary outline-none placeholder:text-ink-tertiary"
           />
         </div>

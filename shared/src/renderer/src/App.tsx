@@ -4,7 +4,7 @@ import { MeetingBanner, useAutoStop, useMeetingDetection } from './components/Me
 import { Home } from './components/Home'
 import { NoteView } from './components/NoteView'
 import { SearchDialog } from './components/SearchDialog'
-import { SettingsView } from './components/SettingsView'
+import { SettingsNav, SettingsView } from './components/SettingsView'
 import { SetupWizard, useFirstRun } from './components/Setup'
 import { Sidebar } from './components/Sidebar'
 import { TemplatesView } from './components/TemplatesView'
@@ -103,14 +103,14 @@ function Loaded({ focus, route }: { focus: boolean; route: ReturnType<typeof use
 
   return (
     <div className="flex h-full">
-      {!focus && <Sidebar />}
+      {!focus && (route.view === 'settings' ? <SettingsNav /> : <Sidebar />)}
       <main className={`relative my-2 mr-2 ${focus ? 'ml-2' : ''} flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04)]`}>
         <MeetingBanner />
         {route.view === 'home' && <Home />}
         {route.view === 'note' && <NoteView key={route.id} id={route.id} />}
         {route.view === 'folder' && <FolderView key={route.id} id={route.id} />}
         {route.view === 'templates' && <TemplatesView />}
-        {route.view === 'settings' && <SettingsView key={route.tab} initialTab={route.tab} />}
+        {route.view === 'settings' && <SettingsView />}
       </main>
       <SearchDialog />
       <SetupWizard />

@@ -169,8 +169,8 @@ export function Sidebar() {
         <NavItem
           icon={account ? <Avatar name={account.name} src={account.avatarUrl} className="size-5! ring-0!" /> : <UserRound size={15} />}
           label={account ? account.name : 'Connect account'}
-          active={route.view === 'settings' && route.tab === 'accounts'}
-          onClick={() => navigate({ view: 'settings', tab: 'accounts' })}
+          active={route.view === 'settings' && route.tab === 'calendar'}
+          onClick={() => navigate({ view: 'settings', tab: 'calendar', setting: 'accounts' })}
           trailing={
             accountCount > 1 ? <span className="text-[11px] text-ink-tertiary">+{accountCount - 1}</span> : undefined
           }
@@ -178,7 +178,7 @@ export function Sidebar() {
         <NavItem
           icon={<Settings size={15} />}
           label="Settings"
-          active={route.view === 'settings' && route.tab !== 'accounts'}
+          active={route.view === 'settings' && route.tab !== 'calendar'}
           onClick={() => navigate({ view: 'settings' })}
         />
       </div>
