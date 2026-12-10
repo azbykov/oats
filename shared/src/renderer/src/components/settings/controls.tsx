@@ -58,7 +58,7 @@ export function SemanticSearchModel() {
   if (s.model === 'unavailable')
     return <div className="text-[13px] text-ink-tertiary">{s.error ?? `Not available on ${thisComputer}.`}</div>
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-hairline px-3 py-2.5">
+    <div className="flex items-center gap-3 rounded-xl border border-hairline px-3 py-2">
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-ink-primary">
           multilingual-e5-small <span className="font-normal text-ink-tertiary">· 118 MB</span>
@@ -110,12 +110,12 @@ export function WhisperModels({ selected, onSelect }: { selected: string; onSele
   }, [])
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1">
       {models.map((m) => (
         <div
           key={m.id}
           onClick={() => onSelect(m.id)}
-          className={`flex cursor-default items-center gap-3 rounded-xl border px-3 py-2.5 ${selected === m.id ? 'border-ink-accent bg-fill-accent-soft' : 'border-hairline hover:bg-fill-soft'}`}
+          className={`flex cursor-default items-center gap-3 rounded-xl border px-3 py-2 ${selected === m.id ? 'border-ink-accent bg-fill-accent-soft' : 'border-hairline hover:bg-fill-soft'}`}
         >
           <input type="radio" readOnly checked={selected === m.id} className="accent-[var(--fill-accent)]" />
           <div className="min-w-0 flex-1">

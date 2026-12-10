@@ -2,6 +2,7 @@ import { CalendarPlus, Video } from 'lucide-react'
 import type { CalendarEvent } from '../../../common/types'
 import { timeLabel } from '../lib/format'
 import { shortcut } from '../lib/platform'
+import { upcomingEvents } from '../lib/upcoming'
 import { useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
 import { NoteList } from './NoteList'
@@ -79,7 +80,8 @@ function ComingUp() {
   const hasCalendar = useStore((s) => !!s.data!.settings.icsUrl || s.accounts.length > 0)
   const navigate = useStore((s) => s.navigate)
 
-  const upcoming = events.filter((e) => new Date(e.end).getTime() > Date.now())
+  const showSoloEvents = useStore((s) => s.data!.settings.showSoloEvents)
+  const upcoming = upcomingEvents(events, { showSoloEvents })
   const byDay = new Map<string, CalendarEvent[]>()
   for (const e of upcoming) {
     const key = new Date(e.start).toDateString()

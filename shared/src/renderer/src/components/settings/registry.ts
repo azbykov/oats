@@ -41,6 +41,11 @@ const provider = (...ids: Settings['aiProvider'][]) => (c: SettingsContext) => i
 const SETTINGS = {
   // Preferences
   'your-name': { title: 'Your name', page: 'preferences', aliases: ['profile', 'name'] },
+  'open-at-login': {
+    title: `Open ${product.name} when you log in`,
+    page: 'preferences',
+    aliases: ['login', 'startup', 'launch at login', 'autostart', 'start automatically']
+  },
   theme: { title: 'Theme', page: 'preferences', aliases: ['appearance', 'dark mode', 'light mode'] },
   'detect-meetings': {
     title: 'Detect meetings',
@@ -49,6 +54,22 @@ const SETTINGS = {
   },
 
   // Calendar
+  'menu-bar-meeting': {
+    title: 'Show upcoming meetings in menu bar',
+    page: 'calendar',
+    aliases: ['menu bar', 'tray', 'status bar', 'next meeting', 'countdown'],
+    visible: (c) => c.mac
+  },
+  'solo-events': {
+    title: 'Show events with no participants',
+    page: 'calendar',
+    aliases: ['coming up', 'focus time', 'reminders', 'empty events', 'participants']
+  },
+  'visible-calendars': {
+    title: 'Visible calendars',
+    page: 'calendar',
+    aliases: ['hide calendar', 'show calendar', 'choose calendars', 'calendar list']
+  },
   accounts: { title: 'Accounts', page: 'calendar', aliases: ['google', 'yandex', 'sign in', 'connect calendar'] },
   'calendar-feed': { title: 'Calendar feed (ICS)', page: 'calendar', aliases: ['ical', 'ics', 'outlook', 'subscribe'] },
 

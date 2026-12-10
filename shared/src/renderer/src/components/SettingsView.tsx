@@ -98,7 +98,8 @@ export function SettingsView() {
     return () => el.removeEventListener('scroll', save)
   }, [page, target])
 
-  // A link to one setting: scroll its row to the middle, mark it, and put focus on its control.
+  // A link to one setting: scroll its row to the middle, mark it, and focus the row itself — not its
+  // control, which the Enter that chose the setting in ⌘K could otherwise switch.
   // Rows that load something first (accounts, models) may appear a moment later, so wait for them.
   useEffect(() => {
     const el = scroller.current
@@ -110,7 +111,8 @@ export function SettingsView() {
       row.removeAttribute('data-settings-target')
       void row.offsetWidth // restarts the glow when the same row is linked to again
       row.setAttribute('data-settings-target', '')
-      row.querySelector<HTMLElement>('input, select, textarea, button')?.focus({ preventScroll: true })
+      row.tabIndex = -1
+      row.focus({ preventScroll: true })
       return true
     }
     if (reveal()) return

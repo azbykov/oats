@@ -90,7 +90,7 @@ function ParentPicker({ onDone }: { onDone?: () => void }) {
     }
   }
   return (
-    <div className="flex flex-col gap-2 border-t border-hairline px-3 py-2.5 text-[12px] leading-snug text-ink-secondary">
+    <div className="flex flex-col gap-2 border-t border-hairline px-3 py-2 text-[12px] leading-snug text-ink-secondary">
       <div>Choose a page for the “{product.notion.databaseTitle}” database. Each saved note becomes a page in it.</div>
       {pages && pages.length === 0 && !error ? (
         <div className="flex items-center justify-between gap-2">
@@ -128,7 +128,7 @@ function NotionCard({ integration }: { integration: Integration }) {
   const { target, error } = integration
   return (
     <div className="rounded-xl border border-hairline">
-      <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="flex items-center gap-3 px-3 py-2">
         <WorkspaceIcon icon={integration.workspaceIcon} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium text-ink-primary">{integration.workspaceName}</div>
@@ -154,7 +154,7 @@ function NotionCard({ integration }: { integration: Integration }) {
         </div>
       )}
       {target && !changing && (
-        <div className="flex items-center justify-between gap-2 border-t border-hairline px-3 py-2.5 text-[13px] text-ink-primary">
+        <div className="flex items-center justify-between gap-2 border-t border-hairline px-3 py-2 text-[13px] text-ink-primary">
           <span className="min-w-0 truncate">
             Notes go to{' '}
             <a

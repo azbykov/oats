@@ -65,7 +65,7 @@ const credentials = (account: StoredAccount, token: string): Credentials => ({
   appPassword: account.appPassword ? unseal<string>(account.appPassword) : undefined
 })
 
-const APP_PASSWORD_NEEDED = 'Add a calendar app password in Settings → Accounts'
+const APP_PASSWORD_NEEDED = 'Add a calendar app password in Settings → Calendar'
 
 function update(id: string, patch: Partial<StoredAccount>) {
   accounts = load().map((a) => (a.id === id ? { ...a, ...patch } : a))
@@ -174,6 +174,12 @@ export async function disconnectAccount(id: string) {
 export function setCalendarEnabled(id: string, calendarId: string, enabled: boolean) {
   const account = find(id)
   update(id, { calendars: account.calendars.map((c) => (c.id === calendarId ? { ...c, enabled, chosen: true } : c)) })
+}
+
+/** Every calendar back to the default (shown), forgetting the choices made. */
+export function resetCalendarChoices() {
+  for (const account of load())
+    update(account.id, { calendars: account.calendars.map((c) => ({ ...c, enabled: true, chosen: false })) })
 }
 
 /** Checks a Yandex calendar app password against CalDAV and keeps it if it works. */

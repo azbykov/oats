@@ -9,7 +9,7 @@ import { setting as settingDef, settingVisible, type SettingId } from './registr
 export function SettingsPage({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-2xl px-6 pt-3 pb-16">
-      <div className="mb-6 flex flex-col gap-1.5 px-2">
+      <div className="mb-5 flex flex-col gap-1 px-2">
         <h1 className="font-display text-[28px] tracking-tight text-ink-strong">{title}</h1>
         {description && <div className="text-[13px] text-ink-secondary">{description}</div>}
       </div>
@@ -18,13 +18,19 @@ export function SettingsPage({ title, description, children }: { title: string; 
   )
 }
 
-export function GroupTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-2 px-2 text-sm text-ink-secondary">{children}</h2>
+/** `action` sits on the right of the title, like Reset over the visible calendars. */
+export function GroupTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-2 flex items-baseline justify-between gap-4 px-2">
+      <h2 className="text-sm text-ink-secondary">{children}</h2>
+      {action}
+    </div>
+  )
 }
 
 export function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="relative mb-8 overflow-hidden rounded-2xl bg-surface-elevated ring-1 ring-hairline last:mb-0">
+    <div className="relative mb-6 overflow-hidden rounded-2xl bg-surface-elevated ring-1 ring-hairline last:mb-0">
       {children}
     </div>
   )
@@ -48,11 +54,13 @@ export function useVisible() {
 /**
  * One setting. `children` is the control on the right; `below` is wider content (a list, an input)
  * under the text. `setting` is its id in the registry: the row takes its title from there, isn't drawn
- * where the registry hides it, and is what links and ⌘K scroll to.
+ * where the registry hides it, and is what links and ⌘K scroll to. `marker` goes where the icon would,
+ * without the grey tile: a calendar's colour.
  */
 export function Row({
   setting,
   icon,
+  marker,
   title,
   description,
   children,
@@ -60,6 +68,7 @@ export function Row({
 }: {
   setting?: SettingId
   icon?: ReactNode
+  marker?: ReactNode
   title?: ReactNode
   description?: ReactNode
   children?: ReactNode
@@ -68,20 +77,22 @@ export function Row({
   const visible = useVisible()
   if (setting && !visible(setting)) return null
   return (
-    <div data-setting-id={setting} className="group/row relative flex gap-4 px-4 py-[15px]">
+    <div data-setting-id={setting} className="group/row relative flex gap-3.5 px-4 py-2.5 outline-none">
       <div className="settings-divider pointer-events-none absolute inset-x-4 top-0 group-first/row:hidden" />
       {icon && <IconTile>{icon}</IconTile>}
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className={`flex gap-4 ${description ? 'items-start' : 'min-h-8 items-center'}`}>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="text-sm text-ink-primary">{title ?? (setting && settingDef(setting).title)}</div>
+      {marker && <div className="flex h-6 shrink-0 items-center">{marker}</div>}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        {/* As tall as the icon tile beside it; without one, as the switch. */}
+        <div className={`flex items-center gap-4 ${icon ? 'min-h-8' : 'min-h-6'}`}>
+          <div className="flex min-w-0 flex-1 flex-col gap-px">
+            <div className="text-[13px] leading-[18px] text-ink-primary">{title ?? (setting && settingDef(setting).title)}</div>
             {description && (
-              <div className="text-xs leading-snug text-ink-secondary [&_a]:underline [&_a:hover]:text-ink-accent">
+              <div className="text-xs leading-4 text-ink-secondary [&_a]:underline [&_a:hover]:text-ink-accent">
                 {description}
               </div>
             )}
           </div>
-          {children && <div className={`flex shrink-0 items-center gap-2 ${description ? 'mt-1' : ''}`}>{children}</div>}
+          {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
         </div>
         {below}
       </div>

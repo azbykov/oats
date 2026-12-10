@@ -1,6 +1,6 @@
-import { Palette, Radar, UserRound } from 'lucide-react'
+import { Palette, Power, Radar, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Settings } from '../../../../common/types'
+import type { LoginItem, Settings } from '../../../../common/types'
 import { isMac } from '../../lib/platform'
 import { product } from '../../lib/product'
 import { useStore } from '../../lib/store'
@@ -39,6 +39,7 @@ export function PreferencesPage() {
             onChange={(e) => set('userName')(e.target.value)}
           />
         </Row>
+        <OpenAtLogin />
         <Row setting="theme" icon={<Palette size={16} />} description="Choose the interface colour scheme.">
           <Select value={settings.theme} options={THEMES} onChange={set('theme')} className="w-36" />
         </Row>
@@ -83,5 +84,45 @@ export function PreferencesPage() {
         </Row>
       </Card>
     </SettingsPage>
+  )
+}
+
+/** Kept by the system (Login Items on a Mac, Startup apps on Windows), so it is read from there each time. */
+function OpenAtLogin() {
+  const [item, setItem] = useState<LoginItem | null>(null)
+  useEffect(() => {
+    const read = () => window.oats.getLoginItem().then(setItem)
+    read()
+    // Back from System Settings, where it may have been turned off or allowed.
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [])
+  if (!item) return null
+  return (
+    <Row
+      setting="open-at-login"
+      icon={<Power size={16} />}
+      description={
+        !item.available ? (
+          `Available in the installed app, not in a dev run.`
+        ) : item.needsApproval ? (
+          <>
+            Waiting to be allowed in System Settings → General → Login Items.{' '}
+            <a href="#" onClick={(e) => (e.preventDefault(), window.oats.openLoginItemSettings())}>
+              Open Login Items
+            </a>
+          </>
+        ) : (
+          `${product.name} will open automatically when you log in.`
+        )
+      }
+    >
+      <Switch
+        label={`Open ${product.name} when you log in`}
+        checked={item.open}
+        disabled={!item.available}
+        onChange={(open) => window.oats.setLoginItem(open).then(setItem)}
+      />
+    </Row>
   )
 }

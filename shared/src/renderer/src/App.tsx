@@ -10,7 +10,9 @@ import { Sidebar } from './components/Sidebar'
 import { TemplatesView } from './components/TemplatesView'
 import { recoverLeftovers } from './lib/postprocess'
 import { useSetupMonitor } from './lib/setup'
+import { isMac } from './lib/platform'
 import { useStore } from './lib/store'
+import { menuBarText } from './lib/upcoming'
 
 function useTheme() {
   const theme = useStore((s) => s.data?.settings.theme ?? 'system')
@@ -52,6 +54,27 @@ function useCalendar() {
   }, [icsUrl, sources, setEvents])
 }
 
+/** The next meeting in the macOS menu bar, kept up to date every half a minute. */
+function useMenuBarMeeting() {
+  const events = useStore((s) => s.events)
+  const on = useStore((s) => !!s.data?.settings.menuBarMeeting && isMac)
+  const showSoloEvents = useStore((s) => !!s.data?.settings.showSoloEvents)
+  useEffect(() => {
+    if (!on) {
+      window.oats.setMenuBarMeeting(null)
+      return
+    }
+    let last: string | null | undefined
+    const tick = () => {
+      const text = menuBarText(events, { showSoloEvents })
+      if (text !== last) window.oats.setMenuBarMeeting((last = text))
+    }
+    tick()
+    const timer = window.setInterval(tick, 30_000)
+    return () => window.clearInterval(timer)
+  }, [on, events, showSoloEvents])
+}
+
 function useMenuShortcuts() {
   useEffect(() => {
     const { createNote, navigate, setSearchOpen } = useStore.getState()
@@ -59,6 +82,7 @@ function useMenuShortcuts() {
       window.oats.onMenu('new-note', () => navigate({ view: 'note', id: createNote().id })),
       window.oats.onMenu('search', () => setSearchOpen(true)),
       window.oats.onMenu('settings', () => navigate({ view: 'settings' })),
+      window.oats.onMenu('home', () => navigate({ view: 'home' })),
       window.oats.onMenu('focus', () => {
         const { focusMode, setFocusMode } = useStore.getState()
         setFocusMode(!focusMode)
@@ -82,6 +106,7 @@ export default function App() {
   useAccounts()
   useCalendar()
   useMenuShortcuts()
+  useMenuBarMeeting()
   useMeetingDetection()
   useAutoStop()
 

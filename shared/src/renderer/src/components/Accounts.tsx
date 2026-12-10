@@ -14,7 +14,7 @@ function AccountCard({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false)
   return (
     <div className="rounded-xl border border-hairline">
-      <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="flex items-center gap-3 px-3 py-2">
         <Avatar name={account.name} src={account.avatarUrl} className="size-8! ring-0!" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium text-ink-primary">{account.name}</div>
@@ -41,23 +41,6 @@ function AccountCard({ account }: { account: Account }) {
         </div>
       )}
       {account.needsAppPassword && <AppPasswordForm account={account} />}
-      {account.calendars.length > 0 && (
-        <div className="flex flex-col gap-1 border-t border-hairline px-3 py-2.5">
-          {account.calendars.map((c) => (
-            <label key={c.id} className="flex items-center gap-2 text-[13px] text-ink-primary">
-              <input
-                type="checkbox"
-                className="accent-[var(--fill-accent)]"
-                checked={c.enabled}
-                onChange={(e) => window.oats.setCalendarEnabled(account.id, c.id, e.target.checked)}
-              />
-              <span className="size-2.5 shrink-0 rounded-full bg-event-blue" style={c.color ? { background: c.color } : undefined} />
-              <span className="min-w-0 truncate">{c.name}</span>
-              {c.primary && <span className="text-[11px] text-ink-tertiary">primary</span>}
-            </label>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
@@ -83,7 +66,7 @@ function AppPasswordForm({ account }: { account: Account }) {
   }
   const href = 'https://id.yandex.ru/security/app-passwords'
   return (
-    <div className="flex flex-col gap-2 border-t border-hairline px-3 py-2.5 text-[12px] leading-snug text-ink-secondary">
+    <div className="flex flex-col gap-2 border-t border-hairline px-3 py-2 text-[12px] leading-snug text-ink-secondary">
       <div>
         Yandex Calendar didn’t accept the sign-in for reading calendars. Create an app password of type “Calendar
         (CalDAV)” in{' '}
@@ -186,7 +169,7 @@ export function AccountsSettings() {
   const missing = configured ? available.filter((p) => !configured[p]) : []
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       {accounts.map((a) => (
         <AccountCard key={a.id} account={a} />
       ))}
