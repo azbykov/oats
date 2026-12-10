@@ -65,6 +65,7 @@ import {
   applyOps,
   closeSilo,
   loadData,
+  searchChats,
   searchNotes,
   startSilo,
   state as data,
@@ -311,6 +312,7 @@ function setupIpc() {
       setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
   })
   ipcMain.handle('data:search', (_e, query: string) => searchNotes(query))
+  ipcMain.handle('data:search-chats', (_e, query: string) => searchChats(query))
   ipcMain.handle('semantic:status', () => semanticStatus())
   ipcMain.on('semantic:download', () => downloadSemanticModel())
   ipcMain.on('semantic:remove', () => removeSemanticModel())

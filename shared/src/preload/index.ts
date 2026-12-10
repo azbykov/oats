@@ -50,6 +50,8 @@ const api = {
   applyData: (ops: DataOp[]) => ipcRenderer.send('data:apply', ops),
   /** Ids of notes containing every word of the query (words under 3 characters are ignored). */
   searchNotes: (query: string): Promise<string[]> => ipcRenderer.invoke('data:search', query),
+  /** Ids of chats with a message containing every word of the query, latest first. */
+  searchChats: (query: string): Promise<string[]> => ipcRenderer.invoke('data:search-chats', query),
   getSemanticStatus: (): Promise<SemanticStatus> => ipcRenderer.invoke('semantic:status'),
   onSemanticStatus: (cb: (status: SemanticStatus) => void) => on('semantic:status', cb),
   downloadSemanticModel: () => ipcRenderer.send('semantic:download'),

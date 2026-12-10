@@ -683,6 +683,26 @@ function searchNotes(query: string): string[] {
   return [...ids]
 }
 
+/**
+ * Ids of chats with a message that contains every word of `query`, most recently active first.
+ * Titles are matched in the window, which has them all and folds case in any script.
+ */
+function searchChats(query: string): string[] {
+  const words = query.trim().split(/\s+/).filter((w) => [...w].length >= 3)
+  if (!words.length) return []
+  const match = words.map((w) => `"${w.replace(/"/g, '""')}"`).join(' ')
+  const rows = open()
+    .prepare(
+      `SELECT DISTINCT c.id FROM chat_messages_fts f
+       JOIN chat_messages m ON m.seq = f.rowid
+       JOIN chats c ON c.id = m.chat_id
+       WHERE chat_messages_fts MATCH ?
+       ORDER BY c.updated_at DESC, c.seq DESC`
+    )
+    .all(match) as { id: string }[]
+  return rows.map((r) => r.id)
+}
+
 /** What semantic search splits into passages: a note's text, generated notes and transcript. */
 function noteForIndex(id: string) {
   const d = open()
@@ -795,6 +815,7 @@ export const api: SiloApi = {
   sealedSecrets,
   compact,
   searchNotes,
+  searchChats,
   noteForIndex,
   allNoteIds,
   indexStats,

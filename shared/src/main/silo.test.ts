@@ -394,6 +394,42 @@ describe('chats', () => {
   })
 })
 
+describe('searchChats', () => {
+  async function seeded() {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'chat', chat: chatRecord('old', { updatedAt: '2026-01-01T10:00:00.000Z' }) },
+      { type: 'chat-append', chatId: 'old', turns: [turn('What is the roadmap?'), turn('The roadmap is set.', { role: 'assistant' })] },
+      { type: 'chat', chat: chatRecord('new', { updatedAt: '2026-01-02T10:00:00.000Z' }) },
+      { type: 'chat-append', chatId: 'new', turns: [turn('Обсудили бюджет и roadmap')] },
+      { type: 'chat', chat: chatRecord('other', { title: 'roadmap in the title only' }) },
+      { type: 'chat-append', chatId: 'other', turns: [turn('Lunch')] }
+    ])
+    return store
+  }
+
+  it('finds chats by the words of their messages, latest first, each chat once', async () => {
+    const store = await seeded()
+    expect(await store.searchChats('roadmap')).toEqual(['new', 'old'])
+    expect(await store.searchChats('БЮДЖЕТ')).toEqual(['new'])
+    expect(await store.searchChats('roadmap set')).toEqual(['old'])
+    expect(await store.searchChats('roadmap lunch')).toEqual([])
+  })
+
+  it('leaves titles and words too short to index to the window', async () => {
+    const store = await seeded()
+    expect(await store.searchChats('title only')).toEqual([])
+    expect(await store.searchChats('  is  ')).toEqual([])
+    await expect(store.searchChats('"unbalanced')).resolves.toEqual([])
+  })
+
+  it('forgets a deleted chat', async () => {
+    const store = await seeded()
+    await store.applyOps([{ type: 'chat-delete', id: 'new' }])
+    expect(await store.searchChats('roadmap')).toEqual(['old'])
+  })
+})
+
 describe('encryption', () => {
   const MARKER = 'a-phrase-nobody-else-should-read'
   const note = record('a', { title: MARKER, notesMarkdown: MARKER })
