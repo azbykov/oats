@@ -23,6 +23,10 @@ export type Route =
   | { view: 'note'; id: string }
   | { view: 'folder'; id: string }
   | { view: 'templates' }
+  /** All chats; with a note or folder, only that one's (from "All (N)" under its chat). */
+  | { view: 'chats'; noteId?: string; folderId?: string }
+  /** One chat across the main area; without an id, a new chat across all notes, made by its first question. */
+  | { view: 'chat'; id?: string }
   /** `setting` scrolls to that row (an id from the settings registry) and marks it. */
   | { view: 'settings'; tab?: SettingsPage; setting?: string }
 
@@ -79,7 +83,8 @@ interface State {
   chatStreams: Record<string, ChatStream>
 
   load: () => Promise<void>
-  navigate: (route: Route) => void
+  /** `replace` swaps the current page instead of stacking it (a new chat turning into the saved one). */
+  navigate: (route: Route, opts?: { replace?: boolean }) => void
   openSetup: (step: SetupStep | null) => void
   back: () => void
   setSearchOpen: (open: boolean) => void
@@ -112,6 +117,8 @@ interface State {
   addChatTurn: (id: string, turn: ChatTurn) => void
   /** Takes off the last message: Retry drops the answer it replaces. */
   dropLastChatTurn: (id: string) => void
+  /** For good: there is no trash for chats. An answer still coming is stopped and dropped. */
+  deleteChat: (id: string) => void
   setChatStream: (id: string, stream: ChatStream | null) => void
   patchChatStream: (id: string, patch: Partial<ChatStream>) => void
 
@@ -173,9 +180,9 @@ export const useStore = create<State>((set, get) => {
     },
     openSetup: (setupStep) => set({ setupStep }),
     // Moving between settings pages replaces the page instead of stacking it, so Back leaves settings in one step.
-    navigate: (route) =>
+    navigate: (route, opts) =>
       set((s) =>
-        s.route.view === 'settings' && route.view === 'settings'
+        opts?.replace || (s.route.view === 'settings' && route.view === 'settings')
           ? { route }
           : { route, history: [...s.history, s.route].slice(-50) }
       ),
@@ -283,6 +290,11 @@ export const useStore = create<State>((set, get) => {
         return { ...d, chats: [next, ...d.chats.filter((c) => c.id !== id)] }
       }),
     dropLastChatTurn: (id) => mapChat(id, (c) => ({ ...c, messages: c.messages.slice(0, -1) })),
+    deleteChat: (id) => {
+      // Stopping saves what came so far into the chat, so it goes before the chat does.
+      get().chatStreams[id]?.stop()
+      mutate((d) => ({ ...d, chats: d.chats.filter((c) => c.id !== id) }))
+    },
     setChatStream: (id, stream) =>
       set((s) => {
         const chatStreams = { ...s.chatStreams }

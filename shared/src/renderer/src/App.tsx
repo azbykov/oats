@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ChatsView, ChatView } from './components/ChatsView'
 import { FolderView } from './components/FolderView'
 import { MeetingBanner, useAutoStop, useMeetingDetection } from './components/MeetingBanner'
 import { Home } from './components/Home'
@@ -135,6 +136,8 @@ function Loaded({ focus, route }: { focus: boolean; route: ReturnType<typeof use
         {route.view === 'note' && <NoteView key={route.id} id={route.id} />}
         {route.view === 'folder' && <FolderView key={route.id} id={route.id} />}
         {route.view === 'templates' && <TemplatesView />}
+        {route.view === 'chats' && <ChatsView noteId={route.noteId} folderId={route.folderId} />}
+        {route.view === 'chat' && <ChatView key={route.id ?? 'new'} id={route.id} />}
         {route.view === 'settings' && <SettingsView />}
       </main>
       <SearchDialog />

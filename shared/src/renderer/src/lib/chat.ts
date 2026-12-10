@@ -1,4 +1,4 @@
-import type { Chat, ChatMessage, ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
+import type { AppData, Chat, ChatMessage, ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
 import { streamChat } from './ai'
 import { fullDate, noteTitle } from './format'
 import { chatContext } from './retrieval'
@@ -57,6 +57,60 @@ export function unanswered(chat: Chat | undefined, streaming: boolean): 'interru
   return null
 }
 
+/** Where a chat was started, by name, and whether that note or folder has been deleted since. */
+export function chatSource(
+  chat: Pick<Chat, 'scope' | 'noteId' | 'folderId'>,
+  data: Pick<AppData, 'notes' | 'folders'>
+): { scope: ChatScope; name: string; gone: boolean } {
+  if (chat.scope === 'note') {
+    const note = data.notes.find((n) => n.id === chat.noteId)
+    return { scope: 'note', name: note ? noteTitle(note) : 'Deleted note', gone: !note }
+  }
+  if (chat.scope === 'folder') {
+    const folder = data.folders.find((f) => f.id === chat.folderId)
+    return { scope: 'folder', name: folder?.name ?? 'Deleted folder', gone: !folder }
+  }
+  return { scope: 'all', name: 'All meetings', gone: false }
+}
+
+/** The chats of one note or folder ("All (N)" under its chat), or all of them. */
+export function chatsFor(chats: Chat[], filter: { noteId?: string; folderId?: string }) {
+  if (filter.noteId) return chats.filter((c) => c.scope === 'note' && c.noteId === filter.noteId)
+  if (filter.folderId) return chats.filter((c) => c.scope === 'folder' && c.folderId === filter.folderId)
+  return chats
+}
+
+/** Markdown as plain text: links keep their words, marks go. */
+const plain = (markdown: string) =>
+  markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`#>]+/g, '')
+    .trim()
+
+/** The first line of the latest answer with text, for the row in the list. */
+export function lastAnswerLine(chat: Chat) {
+  const answer = [...chat.messages].reverse().find((t) => t.role === 'assistant' && t.content.trim())
+  const line = answer?.content.split('\n').map(plain).find(Boolean)
+  return line ?? ''
+}
+
+/** The conversation as Markdown, for Copy: links to meetings become the meeting's title. */
+export function chatMarkdown(chat: Chat, notes: Note[]) {
+  const byRef = new Map<string, string>()
+  for (const [id, ref] of Object.entries(chat.refs)) {
+    const note = notes.find((n) => n.id === id)
+    if (note) byRef.set(ref, noteTitle(note))
+  }
+  const cite = (text: string) =>
+    text.replace(/\[([^\]]*)\]\(meeting:\/\/([\w-]+)\)/g, (_, words: string, ref: string) =>
+      byRef.has(ref) ? `${words} (${byRef.get(ref)})` : words
+    )
+  const turns = chat.messages
+    .filter((t) => t.content.trim())
+    .map((t) => (t.role === 'user' ? `**You:** ${t.content.trim()}` : cite(t.content.trim())))
+  return [`# ${chat.title}`, ...turns].join('\n\n') + '\n'
+}
+
 /** The notes a chat answers from, as they are now. */
 function pool(chat: Chat, notes: Note[]) {
   if (chat.scope === 'note') return notes.filter((n) => n.id === chat.noteId)
@@ -87,7 +141,7 @@ export function sendChat({
   const store = useStore.getState()
   if (!question || !store.data) return null
   let chat = chatId ? store.data.chats.find((c) => c.id === chatId) : undefined
-  if (chat && store.chatStreams[chat.id]) return null
+  if (chat && (store.chatStreams[chat.id] || chatSource(chat, store.data).gone)) return null
   if (!chat) {
     const note = noteId ? store.data.notes.find((n) => n.id === noteId) : undefined
     chat = store.createChat({

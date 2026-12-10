@@ -34,7 +34,8 @@ vi.mock('./ai', () => ({
   }
 }))
 
-const { chatTitle, historyFor, retryChat, sendChat, unanswered, HISTORY_CHARS } = await import('./chat')
+const { chatMarkdown, chatSource, chatsFor, chatTitle, historyFor, lastAnswerLine, retryChat, sendChat, unanswered, HISTORY_CHARS } =
+  await import('./chat')
 const { useStore } = await import('./store')
 
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
@@ -288,5 +289,81 @@ describe('retryChat', () => {
     retryChat(id)
     expect(env.streams).toHaveLength(1)
     expect(chatOf(id).messages).toHaveLength(2)
+  })
+})
+
+describe('chats in the list', () => {
+  const make = (patch: Parameters<ReturnType<typeof state>['createChat']>[0]) => state().createChat(patch)
+
+  it('names where a chat came from, and says when that note or folder is gone', () => {
+    const data = state().data!
+    expect(chatSource({ scope: 'all' }, data)).toEqual({ scope: 'all', name: 'All meetings', gone: false })
+    expect(chatSource({ scope: 'folder', folderId: 'f1' }, data)).toEqual({ scope: 'folder', name: 'Hiring', gone: false })
+    expect(chatSource({ scope: 'note', noteId: 'n2' }, data)).toEqual({ scope: 'note', name: 'n2', gone: false })
+    expect(chatSource({ scope: 'note', noteId: 'gone' }, data)).toMatchObject({ name: 'Deleted note', gone: true })
+    expect(chatSource({ scope: 'folder', folderId: 'gone' }, data)).toMatchObject({ name: 'Deleted folder', gone: true })
+  })
+
+  it('narrows the list to one note’s or folder’s chats', () => {
+    const all = make({ title: 'a', scope: 'all' })
+    const n1 = make({ title: 'b', scope: 'note', noteId: 'n1' })
+    const f1 = make({ title: 'c', scope: 'folder', folderId: 'f1' })
+    const chats = state().data!.chats
+    expect(chatsFor(chats, {}).map((c) => c.id)).toEqual([f1.id, n1.id, all.id])
+    expect(chatsFor(chats, { noteId: 'n1' }).map((c) => c.id)).toEqual([n1.id])
+    expect(chatsFor(chats, { folderId: 'f1' }).map((c) => c.id)).toEqual([f1.id])
+  })
+
+  it('shows the first line of the latest answer that has text, without the marks', () => {
+    const c = make({ title: 't', scope: 'all' })
+    expect(lastAnswerLine(chatOf(c.id))).toBe('')
+    state().addChatTurn(c.id, turn('user', 'Q'))
+    state().addChatTurn(c.id, turn('assistant', '\n**We agreed** on [$49](meeting://m1).\n\n- more', { status: 'completed' }))
+    state().addChatTurn(c.id, turn('user', 'Q2'))
+    state().addChatTurn(c.id, turn('assistant', '', { status: 'error' }))
+    expect(lastAnswerLine(chatOf(c.id))).toBe('We agreed on $49.')
+  })
+
+  it('copies a chat as Markdown, citing meetings by title', () => {
+    const c = make({ title: 'Pricing', scope: 'all' })
+    state().updateChat(c.id, { refs: { n1: 'm1', gone: 'm2' } })
+    state().addChatTurn(c.id, turn('user', 'What did we agree?'))
+    state().addChatTurn(c.id, turn('assistant', 'On [$49](meeting://m1), see [the old one](meeting://m2).'))
+    state().addChatTurn(c.id, turn('user', 'And?'))
+    state().addChatTurn(c.id, turn('assistant', '', { status: 'error' }))
+    expect(chatMarkdown(chatOf(c.id), state().data!.notes)).toBe(
+      '# Pricing\n\n**You:** What did we agree?\n\nOn $49 (n1), see the old one.\n\n**You:** And?\n'
+    )
+  })
+
+  it('keeps a chat whose note was deleted to reading only', () => {
+    const c = make({ title: 't', scope: 'note', noteId: 'n2' })
+    state().addChatTurn(c.id, turn('user', 'Q'))
+    state().addChatTurn(c.id, turn('assistant', 'A', { status: 'completed' }))
+    state().deleteNote('n2')
+    expect(chatOf(c.id)).toBeDefined()
+    expect(sendChat({ chatId: c.id, scope: 'note', noteId: 'n2', text: 'More?' })).toBeNull()
+    expect(chatOf(c.id).messages).toHaveLength(2)
+  })
+
+  it('deletes a chat for good, stopping an answer still on its way', async () => {
+    const id = sendChat({ scope: 'all', text: 'Q' })!
+    await settle()
+    env.streams[0].emit({ type: 'delta', text: 'Half' })
+    state().deleteChat(id)
+    await settle()
+    expect(env.streams[0].aborted).toBe(true)
+    expect(state().chatStreams[id]).toBeUndefined()
+    expect(state().data!.chats.find((c) => c.id === id)).toBeUndefined()
+    expect(env.saved.at(-1)).toEqual({ type: 'chat-delete', id })
+  })
+
+  it('swaps a new chat’s page for the saved chat without stacking it in Back', () => {
+    state().navigate({ view: 'chats' })
+    state().navigate({ view: 'chat' })
+    state().navigate({ view: 'chat', id: 'x' }, { replace: true })
+    expect(state().route).toEqual({ view: 'chat', id: 'x' })
+    state().back()
+    expect(state().route).toEqual({ view: 'chats' })
   })
 })

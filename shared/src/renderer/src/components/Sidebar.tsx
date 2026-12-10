@@ -1,4 +1,14 @@
-import { Folder, FolderPlus, Home as HomeIcon, LayoutTemplate, Search, Settings, SquarePen, UserRound } from 'lucide-react'
+import {
+  Folder,
+  FolderPlus,
+  Home as HomeIcon,
+  LayoutTemplate,
+  MessagesSquare,
+  Search,
+  Settings,
+  SquarePen,
+  UserRound
+} from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { clock, noteTitle } from '../lib/format'
 import { isMac, shortcut } from '../lib/platform'
@@ -99,6 +109,12 @@ export function Sidebar() {
           label="Templates"
           active={route.view === 'templates'}
           onClick={() => navigate({ view: 'templates' })}
+        />
+        <NavItem
+          icon={<MessagesSquare size={15} />}
+          label="Chats"
+          active={route.view === 'chats' || route.view === 'chat'}
+          onClick={() => navigate({ view: 'chats' })}
         />
       </div>
 

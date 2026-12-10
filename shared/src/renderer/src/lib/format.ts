@@ -55,13 +55,14 @@ export function transcriptText(note: Pick<Note, 'transcript' | 'speakers'>) {
     .join('\n')
 }
 
-export function groupByDay(notes: Note[]) {
-  const groups: { label: string; notes: Note[] }[] = []
-  for (const n of notes) {
-    const label = dayLabel(n.createdAt)
+/** Consecutive items under "Today", "Yesterday" or a date; they come sorted, newest first. */
+export function groupByDay<T extends { createdAt: string }>(items: T[], at: (t: T) => string = (t) => t.createdAt) {
+  const groups: { label: string; items: T[] }[] = []
+  for (const n of items) {
+    const label = dayLabel(at(n))
     const g = groups.at(-1)
-    if (g && g.label === label) g.notes.push(n)
-    else groups.push({ label, notes: [n] })
+    if (g && g.label === label) g.items.push(n)
+    else groups.push({ label, items: [n] })
   }
   return groups
 }

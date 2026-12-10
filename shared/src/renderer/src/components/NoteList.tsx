@@ -90,7 +90,7 @@ export function NoteList({ notes, empty }: { notes: Note[]; empty?: string }) {
           <h3 className="sticky top-0 z-10 bg-surface px-3 pt-1 pb-1.5 text-[12px] font-medium text-ink-tertiary">
             {g.label}
           </h3>
-          {g.notes.map((n) => (
+          {g.items.map((n) => (
             <NoteRow key={n.id} note={n} />
           ))}
         </section>
