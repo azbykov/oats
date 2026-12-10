@@ -639,7 +639,7 @@ function loadData(): AppData {
     })
     messages.set(r.chat_id as string, list)
   }
-  const chats: Chat[] = rows('SELECT * FROM chats ORDER BY updated_at DESC').map((r) => {
+  const chats: Chat[] = rows('SELECT * FROM chats ORDER BY updated_at DESC, seq DESC').map((r) => {
     const id = r.id as string
     return {
       id,

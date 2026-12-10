@@ -3,6 +3,7 @@ import {
   FolderPlus,
   Home as HomeIcon,
   LayoutTemplate,
+  MessageSquarePlus,
   MessagesSquare,
   Search,
   Settings,
@@ -10,12 +11,13 @@ import {
   UserRound
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { clock, noteTitle } from '../lib/format'
+import type { Chat } from '../../../common/types'
+import { clock, noteTitle, shortAge } from '../lib/format'
 import { isMac, shortcut } from '../lib/platform'
 import { useStore } from '../lib/store'
 import { elapsedMs } from '../lib/transcription'
 import { useTicker } from './Transcription'
-import { Logo } from './Logo'
+import { GrainSpinner, Logo } from './Logo'
 import { Avatar, DancingBars, IconButton, Kbd } from './ui'
 import { SetupCard } from './Setup'
 import { UpdateCard } from './UpdateCard'
@@ -47,9 +49,45 @@ function NavItem({
   )
 }
 
+/** A chat under Chats: smaller than a nav item, no icon, its age on the right (a spinner while answering). */
+function ChatLink({
+  chat,
+  active,
+  answering,
+  faded,
+  onClick
+}: {
+  chat: Chat
+  active: boolean
+  answering: boolean
+  faded: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={chat.title}
+      className={`flex h-7 w-full cursor-default items-center gap-2 rounded-lg pr-2.5 pl-9 text-left text-[13px] transition-colors ${active ? 'bg-fill-soft-hover text-ink-strong' : `${faded ? 'text-ink-tertiary' : 'text-ink-secondary'} hover:bg-fill-soft hover:text-ink-primary`}`}
+    >
+      <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+      {answering ? (
+        <GrainSpinner className="size-3 shrink-0 text-ink-tertiary" />
+      ) : (
+        <span className="shrink-0 text-[11px] text-ink-tertiary tabular-nums">{shortAge(chat.updatedAt)}</span>
+      )}
+    </button>
+  )
+}
+
+/** The latest chats listed under Chats; Chats itself opens all of them. */
+const SIDEBAR_CHATS = 5
+
 export function Sidebar() {
   const route = useStore((s) => s.route)
   const folders = useStore((s) => s.data!.folders)
+  const chats = useStore((s) => s.data!.chats)
+  const answering = useStore((s) => s.chatStreams)
   const notes = useStore((s) => s.data!.notes)
   const recording = useStore((s) => s.recording)
   const level = useStore((s) => s.level)
@@ -110,12 +148,34 @@ export function Sidebar() {
           active={route.view === 'templates'}
           onClick={() => navigate({ view: 'templates' })}
         />
-        <NavItem
-          icon={<MessagesSquare size={15} />}
-          label="Chats"
-          active={route.view === 'chats' || route.view === 'chat'}
-          onClick={() => navigate({ view: 'chats' })}
-        />
+        {/* Like Granola's "Chat": the item opens every chat, the latest few sit under it. */}
+        <div className="group/chats relative">
+          <NavItem
+            icon={<MessagesSquare size={15} />}
+            label="Chats"
+            active={route.view === 'chats'}
+            onClick={() => navigate({ view: 'chats' })}
+          />
+          <IconButton
+            label="New chat"
+            size="sm"
+            className="absolute top-1/2 right-1.5 -translate-y-1/2 opacity-0 group-hover/chats:opacity-100 focus-visible:opacity-100"
+            onClick={() => navigate({ view: 'chat' })}
+          >
+            <MessageSquarePlus size={14} />
+          </IconButton>
+        </div>
+        {chats.slice(0, SIDEBAR_CHATS).map((c, i) => (
+          <ChatLink
+            key={c.id}
+            chat={c}
+            active={route.view === 'chat' && route.id === c.id}
+            answering={!!answering[c.id]}
+            // The last one fades when there are more, a hint that Chats opens them all.
+            faded={i === SIDEBAR_CHATS - 1 && chats.length > SIDEBAR_CHATS}
+            onClick={() => navigate({ view: 'chat', id: c.id })}
+          />
+        ))}
       </div>
 
       <div className="mt-5 flex items-center justify-between px-4 pb-1">

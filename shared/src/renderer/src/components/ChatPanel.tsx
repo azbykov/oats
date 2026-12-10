@@ -1,8 +1,8 @@
-import { ArrowUp, FileText, RotateCcw, Square, Sparkles, X } from 'lucide-react'
+import { ArrowUp, FileText, Maximize2, MessageSquare, RotateCcw, Square, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { Chat, ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
-import { historyFor, retryChat, sendChat, unanswered } from '../lib/chat'
-import { dayLabel, noteTitle } from '../lib/format'
+import { chatsHere, historyFor, retryChat, sendChat, unanswered } from '../lib/chat'
+import { dayLabel, noteTitle, timeLabel } from '../lib/format'
 import { markdownToHtml } from '../lib/markdown'
 import { useStore, type ChatStream } from '../lib/store'
 import { GrainSpinner } from './Logo'
@@ -130,6 +130,8 @@ export function ChatInput({
   inputRef: givenRef,
   onSend,
   onFocus,
+  onBlur,
+  onType,
   onEscape
 }: {
   placeholder: string
@@ -142,6 +144,9 @@ export function ChatInput({
   /** Returns whether the question went; the field is cleared only then. */
   onSend: (text: string, recipe?: Recipe) => boolean
   onFocus?: () => void
+  onBlur?: () => void
+  /** The text as it is typed. */
+  onType?: (text: string) => void
   onEscape?: () => void
 }) {
   const recipes = useStore((s) => s.data!.recipes)
@@ -203,8 +208,10 @@ export function ChatInput({
             autoFocus={autoFocus}
             placeholder={placeholder}
             onFocus={onFocus}
+            onBlur={onBlur}
             onChange={(e) => {
               setInput(e.target.value)
+              onType?.(e.target.value)
               setRecipeIndex(0)
             }}
             onKeyDown={(e) => {
@@ -269,8 +276,12 @@ export function ChatDock({
   above?: ReactNode
 }) {
   const folderName = useStore((s) => s.data!.folders.find((f) => f.id === folderId)?.name)
+  const allChats = useStore((s) => s.data!.chats)
+  const here = useMemo(() => chatsHere(allChats, { scope, noteId, folderId }), [allChats, scope, noteId, folderId])
   // The chat open in the panel; null until the first question of a new chat.
   const [chatId, setChatId] = useState<string | null>(null)
+  // Recent chats over the empty field, while it has focus and no chat is open.
+  const [recentShown, setRecentShown] = useState(false)
   const chat = useStore((s) => (chatId ? s.data!.chats.find((c) => c.id === chatId) : undefined))
   const stream = useStore((s) => (chatId ? s.chatStreams[chatId] : undefined))
   const [open, setOpen] = useState(false)
@@ -283,7 +294,15 @@ export function ChatDock({
     if (!id) return false
     setChatId(id)
     setOpen(true)
+    setRecentShown(false)
     return true
+  }
+
+  const continueChat = (id: string) => {
+    setChatId(id)
+    setOpen(true)
+    setRecentShown(false)
+    inputRef.current?.focus()
   }
 
   return (
@@ -300,6 +319,13 @@ export function ChatDock({
                   : 'Chat across all your notes'}
             </span>
             <div className="flex items-center gap-1">
+              <IconButton
+                label="Open in Chats"
+                size="sm"
+                onClick={() => useStore.getState().navigate({ view: 'chat', id: chat.id })}
+              >
+                <Maximize2 size={13} />
+              </IconButton>
               <button
                 type="button"
                 className="cursor-default rounded-md px-2 py-0.5 text-[12px] text-ink-tertiary hover:bg-fill-soft hover:text-ink-primary"
@@ -323,6 +349,20 @@ export function ChatDock({
         </div>
       )}
 
+      {recentShown && !(open && hasMessages) && here.length > 0 && (
+        <RecentChats
+          chats={here}
+          onPick={continueChat}
+          onAll={() =>
+            useStore
+              .getState()
+              .navigate(
+                scope === 'note' ? { view: 'chats', noteId } : scope === 'folder' ? { view: 'chats', folderId } : { view: 'chats' }
+              )
+          }
+        />
+      )}
+
       {above && <div className="pointer-events-auto mb-3">{above}</div>}
 
       <ChatInput
@@ -331,10 +371,62 @@ export function ChatDock({
         placeholder={hasMessages ? 'Ask a follow-up' : 'Ask anything'}
         answering={stream}
         onSend={send}
-        onFocus={() => hasMessages && setOpen(true)}
-        onEscape={() => setOpen(false)}
+        onFocus={() => (hasMessages ? setOpen(true) : setRecentShown(true))}
+        onBlur={() => setRecentShown(false)}
+        onType={(text) => setRecentShown(!text && !hasMessages)}
+        onEscape={() => {
+          setOpen(false)
+          setRecentShown(false)
+        }}
       />
     </ChatBar>
+  )
+}
+
+const RECENT = 5
+
+/**
+ * The latest chats started here, to pick one up again; "All (N)" opens them in Chats.
+ * Picking keeps the field's focus (mousedown doesn't take it), so the list doesn't close first.
+ */
+function RecentChats({ chats, onPick, onAll }: { chats: Chat[]; onPick: (id: string) => void; onAll: () => void }) {
+  const answering = useStore((s) => s.chatStreams)
+  return (
+    <div
+      onMouseDown={(e) => e.preventDefault()}
+      className="pointer-events-auto mb-3 w-full max-w-2xl rounded-2xl border border-hairline bg-surface-elevated p-1.5 shadow-xl"
+    >
+      <div className="flex items-center justify-between px-2.5 pt-1 pb-1">
+        <span className="text-[11px] font-medium tracking-wide text-ink-tertiary uppercase">Recent chats</span>
+        {chats.length > RECENT && (
+          <button
+            type="button"
+            onClick={onAll}
+            className="cursor-default rounded-md px-1.5 py-0.5 text-[12px] text-ink-tertiary hover:bg-fill-soft hover:text-ink-primary"
+          >
+            All ({chats.length})
+          </button>
+        )}
+      </div>
+      {chats.slice(0, RECENT).map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          onClick={() => onPick(c.id)}
+          className="flex w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-fill-soft"
+        >
+          {answering[c.id] ? (
+            <GrainSpinner className="size-3.5 shrink-0 text-ink-tertiary" />
+          ) : (
+            <MessageSquare size={14} className="shrink-0 text-ink-tertiary" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-ink-primary">{c.title}</span>
+          <span className="shrink-0 text-[12px] text-ink-tertiary tabular-nums">
+            {dayLabel(c.updatedAt) === 'Today' ? timeLabel(c.updatedAt) : dayLabel(c.updatedAt)}
+          </span>
+        </button>
+      ))}
+    </div>
   )
 }
 

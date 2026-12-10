@@ -80,6 +80,13 @@ export function chatsFor(chats: Chat[], filter: { noteId?: string; folderId?: st
   return chats
 }
 
+/** The chats started where `where` is: across all notes on the home page, a note's in the note, a folder's in the folder. */
+export function chatsHere(chats: Chat[], where: { scope: ChatScope; noteId?: string; folderId?: string }) {
+  if (where.scope === 'note') return chats.filter((c) => c.scope === 'note' && c.noteId === where.noteId)
+  if (where.scope === 'folder') return chats.filter((c) => c.scope === 'folder' && c.folderId === where.folderId)
+  return chats.filter((c) => c.scope === 'all')
+}
+
 /** Markdown as plain text: links keep their words, marks go. */
 const plain = (markdown: string) =>
   markdown

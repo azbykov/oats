@@ -34,7 +34,7 @@ vi.mock('./ai', () => ({
   }
 }))
 
-const { chatMarkdown, chatSource, chatsFor, chatTitle, historyFor, lastAnswerLine, retryChat, sendChat, unanswered, HISTORY_CHARS } =
+const { chatMarkdown, chatSource, chatsFor, chatsHere, chatTitle, historyFor, lastAnswerLine, retryChat, sendChat, unanswered, HISTORY_CHARS } =
   await import('./chat')
 const { useStore } = await import('./store')
 
@@ -312,6 +312,18 @@ describe('chats in the list', () => {
     expect(chatsFor(chats, {}).map((c) => c.id)).toEqual([f1.id, n1.id, all.id])
     expect(chatsFor(chats, { noteId: 'n1' }).map((c) => c.id)).toEqual([n1.id])
     expect(chatsFor(chats, { folderId: 'f1' }).map((c) => c.id)).toEqual([f1.id])
+  })
+
+  it('picks the recent chats of where the field is: all notes, one note or one folder', () => {
+    const all = make({ title: 'a', scope: 'all' })
+    const n1 = make({ title: 'b', scope: 'note', noteId: 'n1' })
+    make({ title: 'c', scope: 'note', noteId: 'n2' })
+    const f1 = make({ title: 'd', scope: 'folder', folderId: 'f1' })
+    const chats = state().data!.chats
+    expect(chatsHere(chats, { scope: 'all' }).map((c) => c.id)).toEqual([all.id])
+    expect(chatsHere(chats, { scope: 'note', noteId: 'n1' }).map((c) => c.id)).toEqual([n1.id])
+    expect(chatsHere(chats, { scope: 'folder', folderId: 'f1' }).map((c) => c.id)).toEqual([f1.id])
+    expect(chatsHere(chats, { scope: 'folder', folderId: 'other' })).toEqual([])
   })
 
   it('shows the first line of the latest answer that has text, without the marks', () => {
