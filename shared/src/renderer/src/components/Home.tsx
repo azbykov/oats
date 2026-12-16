@@ -1,4 +1,4 @@
-import { CalendarPlus, Video } from 'lucide-react'
+import { CalendarPlus, SquarePen, Video } from 'lucide-react'
 import type { CalendarEvent } from '../../../common/types'
 import { timeLabel } from '../lib/format'
 import { shortcut } from '../lib/platform'
@@ -153,11 +153,22 @@ function ComingUp() {
 
 export function Home() {
   const notes = useStore((s) => s.data!.notes)
+  const { navigate, createNote } = useStore.getState()
   const sorted = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
   return (
     <div className="flex h-full flex-col">
-      <div className="drag h-[52px] shrink-0" />
+      {/* The page's main action, a dark pill at the top right as in Granola. */}
+      <header className="drag titlebar-pr flex h-[52px] shrink-0 items-center justify-end">
+        <Button
+          variant="primary"
+          className="h-8! rounded-full! px-3.5! text-base"
+          title={`New note (${shortcut('N')})`}
+          onClick={() => navigate({ view: 'note', id: createNote().id })}
+        >
+          <SquarePen size={15} /> New note
+        </Button>
+      </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-32">
         <div className="mx-auto w-full max-w-[760px] px-6 pt-3">
           <ComingUp />
