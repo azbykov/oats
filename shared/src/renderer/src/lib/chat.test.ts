@@ -193,6 +193,16 @@ describe('unanswered', () => {
 })
 
 describe('sendChat', () => {
+  // Every new message moves the chat's updatedAt, and the chat record is saved again only when it
+  // changed: whether it does depends on the clock ticking in between. The clock stands still here and
+  // moves only where a test moves it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('creates a chat with the first question and saves the answer once, when it ends', async () => {
     const id = sendChat({ scope: 'all', text: '  What did we decide?  ' })!
     expect(chatOf(id)).toMatchObject({ title: 'What did we decide?', scope: 'all' })
@@ -213,6 +223,8 @@ describe('sendChat', () => {
     expect(chatOf(id).messages).toHaveLength(1)
     expect(env.saved).toHaveLength(savedBefore)
 
+    // The answer comes a while after the question, so the chat's updatedAt moves.
+    vi.setSystemTime(Date.now() + 5_000)
     s.emit({ type: 'done', text: 'We agreed on [it](meeting://m1).' })
     await settle()
     expect(state().chatStreams[id]).toBeUndefined()
