@@ -25,5 +25,6 @@ export const DEFAULT_SETTINGS: Settings = {
   setupCompleted: false,
   ignoredMeetingApps: [],
   showSoloEvents: true,
-  menuBarMeeting: false
+  menuBarMeeting: false,
+  liveIndicator: true
 }

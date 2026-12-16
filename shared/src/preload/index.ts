@@ -12,6 +12,9 @@ import type {
   CliStatus,
   DiarizationResult,
   EnhanceRequest,
+  IndicatorLayout,
+  IndicatorState,
+  IndicatorView,
   Integration,
   IntegrationProvider,
   LoginItem,
@@ -99,7 +102,22 @@ const api = {
   getPillState: (): Promise<PillState | null> => ipcRenderer.invoke('pill:get'),
   onPillState: (cb: (state: PillState) => void) => on('pill:state', cb),
   sendPillAction: (action: PillAction) => ipcRenderer.send('pill:action', action),
-  setPillIgnoreMouse: (ignore: boolean) => ipcRenderer.send('pill:ignore-mouse', ignore),
+  /** Floating windows: whether clicks go through this window to the apps below. */
+  setIgnoreMouse: (ignore: boolean) => ipcRenderer.send('window:ignore-mouse', ignore),
+  // The live indicator. The main window sends what it shows and is brought forward on a click.
+  setIndicatorState: (state: IndicatorState | null) => ipcRenderer.send('indicator:state', state),
+  sendIndicatorLevel: (level: number) => ipcRenderer.send('indicator:level', level),
+  onIndicatorOpenNote: (cb: (noteId: string) => void) => on('indicator:open-note', cb),
+  previewLiveIndicator: () => ipcRenderer.send('indicator:preview'),
+  // …and the indicator window itself.
+  getIndicatorView: (): Promise<IndicatorView | null> => ipcRenderer.invoke('indicator:get'),
+  onIndicatorView: (cb: (view: IndicatorView) => void) => on('indicator:view', cb),
+  onIndicatorLevel: (cb: (level: number) => void) => on('indicator:level', cb),
+  openIndicatorNote: () => ipcRenderer.send('indicator:open'),
+  dragIndicator: (phase: 'start' | 'move' | 'end') => ipcRenderer.send('indicator:drag', phase),
+  /** Hover: the window widens to the left for the transcript, or narrows back to the capsule. */
+  expandIndicator: (open: boolean) => ipcRenderer.send('indicator:expand', open),
+  onIndicatorLayout: (cb: (layout: IndicatorLayout) => void) => on('indicator:layout', cb),
   getCalendarEvents: (): Promise<CalendarResult> => ipcRenderer.invoke('calendar:events'),
   listAccounts: (): Promise<Account[]> => ipcRenderer.invoke('accounts:list'),
   accountProviders: (): Promise<Record<AccountProvider, boolean>> => ipcRenderer.invoke('accounts:providers'),

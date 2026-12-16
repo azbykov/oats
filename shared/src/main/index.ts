@@ -53,6 +53,7 @@ import {
   saveToNotion,
   setNotionParent
 } from './integrations'
+import { initIndicator, previewIndicator, refreshIndicator, setIndicatorState } from './indicator'
 import { claimInstance, otherInstance } from './instance'
 import { activeMeetingApps, callMicInputs, followCallMic, setMeetingDetection, type MeetingHandlers } from './meetings'
 import { cancelAuthorization } from './oauth'
@@ -172,6 +173,17 @@ function createWindow() {
     }
   })
   win.once('ready-to-show', () => win?.show())
+  // The live indicator shows only while this window isn't in front.
+  const refresh = () => refreshIndicator()
+  win.on('focus', refresh).on('blur', refresh).on('show', refresh).on('hide', refresh)
+  win.on('minimize', refresh).on('restore', refresh)
+  // Recording lives in this window: when it goes, so does what the indicator showed.
+  const w = win
+  w.on('closed', () => {
+    if (win === w) win = null
+    setIndicatorState(null)
+  })
+  w.webContents.on('render-process-gone', () => setIndicatorState(null))
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
     return { action: 'deny' }
@@ -310,6 +322,7 @@ function setupIpc() {
     if (data.settings.theme !== before.theme) applyTheme(data.settings.theme)
     if (data.settings.detectMeetings !== before.detectMeetings)
       setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
+    if (data.settings.liveIndicator !== before.liveIndicator) refreshIndicator()
   })
   ipcMain.handle('data:search', (_e, query: string) => searchNotes(query))
   ipcMain.handle('data:search-chats', (_e, query: string) => searchChats(query))
@@ -364,6 +377,12 @@ function setupIpc() {
   ipcMain.handle('mic:call-inputs', () => callMicInputs())
   // Settings → "Preview" shows the card without waiting for a real call.
   ipcMain.on('meeting:preview', () => showMeetingPill({ bundleId: 'preview', name: 'Zoom', browser: false }))
+  ipcMain.on('indicator:preview', () => previewIndicator())
+  // The floating windows (meeting card, live indicator) catch the mouse only over what they draw.
+  ipcMain.on('window:ignore-mouse', (e, ignore: boolean) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (w && w !== win) w.setIgnoreMouseEvents(ignore, { forward: true })
+  })
 
   ipcMain.handle('calendar:events', () => fetchCalendar(data.settings.icsUrl))
 
@@ -454,6 +473,12 @@ app.whenReady().then(async () => {
     }),
     onAction: onPillAction
   })
+  initIndicator({
+    mainWindow: () => win,
+    enabled: () => data.settings.liveIndicator,
+    theme: () => data.settings.theme,
+    openNote: (noteId) => withMainWindow((w) => w.webContents.send('indicator:open-note', noteId))
+  })
   createWindow()
   started = true
   if (!features.cloudTranscription || data.settings.transcriptionProvider === 'whisper')
@@ -468,8 +493,9 @@ app.whenReady().then(async () => {
   // Audio capture doesn't survive sleep; the renderer stops transcription cleanly first.
   powerMonitor.on('suspend', () => win?.webContents.send('system:suspend'))
   nativeTheme.on('updated', syncWindowColors)
+  // The meeting card and the indicator are windows too, so they don't count.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!win || win.isDestroyed()) createWindow()
   })
 })
 

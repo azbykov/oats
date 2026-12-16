@@ -9,6 +9,7 @@ import { SettingsNav, SettingsView } from './components/SettingsView'
 import { SetupWizard, useFirstRun } from './components/Setup'
 import { Sidebar } from './components/Sidebar'
 import { TemplatesView } from './components/TemplatesView'
+import { useLiveIndicator } from './lib/indicator'
 import { recoverLeftovers } from './lib/postprocess'
 import { useSetupMonitor } from './lib/setup'
 import { isMac } from './lib/platform'
@@ -110,6 +111,7 @@ export default function App() {
   useMenuBarMeeting()
   useMeetingDetection()
   useAutoStop()
+  useLiveIndicator()
 
   useEffect(() => {
     if (!focus) return

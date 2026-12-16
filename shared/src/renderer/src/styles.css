@@ -697,10 +697,21 @@ select:disabled {
   animation: shimmer 1.8s linear infinite;
 }
 
-/* Floating "meeting detected" window: transparent around the card. */
+/* Floating windows (meeting card, live indicator): transparent around what they draw. */
 html.pill,
 html.pill body {
   background: transparent;
+}
+
+@keyframes indicator-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes pill-in {

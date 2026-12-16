@@ -22,6 +22,7 @@ const PRODUCT: Product = {
   templates: BUILT_IN_TEMPLATES,
   recipes: BUILT_IN_RECIPES,
   features: { notion: true, cloudTranscription: true },
+  strings: { liveIndicator: 'Live indicator' },
   notion: { databaseTitle: 'Test Notes', idProperty: 'Test ID' }
 }
 const PROMPTS: Prompts = { enhance: () => ({ system: '', messages: [] }), chat: () => ({ system: '', messages: [] }) }

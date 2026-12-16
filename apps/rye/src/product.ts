@@ -157,5 +157,6 @@ export const product: Product = {
   // service, no notes to Notion. The window's entry doesn't import the code that streams
   // audio either (renderer/install.ts), and its page may connect to nothing (index.html).
   features: { notion: false, cloudTranscription: false },
+  strings: { liveIndicator: 'Live session indicator' },
   notion: { databaseTitle: 'Rye Notes', idProperty: 'Rye ID' }
 }

@@ -68,6 +68,38 @@ export type PillAction =
   | { type: 'dismiss' }
   | { type: 'ignore-app' }
 
+/**
+ * What the live indicator (main/indicator.ts) shows, sent by the main window, which records.
+ * Nothing is sent (null) when there is nothing to show.
+ */
+export interface IndicatorState {
+  noteId: string
+  /** "starting": capture is starting or the Whisper model loads; a spinner stands in for the level. */
+  status: 'starting' | 'recording'
+  /** The clock runs on from `elapsedMs` at `at`; otherwise it stands still. */
+  running: boolean
+  /** The note's recorded time at `at` (Date.now()). */
+  elapsedMs: number
+  at: number
+  /** The end of the transcript (lines of the same speaker joined), shown on hover. */
+  lines: { id: string; speaker: Speaker; text: string }[]
+  /** What is being said right now, not final yet. */
+  partials: Record<Speaker, string>
+}
+
+/** Where the capsule is in the indicator window: it stays put on screen while the window widens. */
+export interface IndicatorLayout {
+  expanded: boolean
+  /** The capsule's top, from the window's top. */
+  capsuleTop: number
+}
+
+/** What the indicator window gets: the state, or a made-up one for the settings preview. */
+export interface IndicatorView extends IndicatorState {
+  theme: Theme
+  preview: boolean
+}
+
 /** Sent to the main window to start notes for a detected call. */
 export interface MeetingStart {
   app: MeetingApp
@@ -331,6 +363,8 @@ export interface Settings {
   showSoloEvents: boolean
   /** macOS: the next meeting and the time until it starts, in the menu bar. */
   menuBarMeeting: boolean
+  /** A small capsule at the screen's right edge while a note is transcribed and the app isn't in front. */
+  liveIndicator: boolean
 }
 
 export interface ChatMessage {
