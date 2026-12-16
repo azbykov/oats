@@ -1,6 +1,32 @@
-import { useEffect, useRef, useState, type AnimationEvent } from 'react'
+import { useEffect, useRef, useState, type AnimationEvent, type ReactNode } from 'react'
 
 type Motion = 'drop' | 'spin' | 'sway' | null
+
+/** Oats's mark: the oat grain with its groove, drawn in --logo-grain over --logo-ground. */
+const oatGrain = (
+  <>
+    <ellipse cx="32" cy="32" rx="11" ry="21" style={{ fill: 'var(--logo-grain)' }} />
+    <path
+      className="oats-logo-groove"
+      d="M32 15v34"
+      style={{ stroke: 'var(--logo-ground)' }}
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      opacity=".55"
+    />
+  </>
+)
+
+let mark: ReactNode = oatGrain
+
+/**
+ * An app's own mark in place of the oat grain, handed over by its window's entry before the
+ * first render (apps/rye/src/renderer/logo.tsx). It is drawn in the 64×64 box inside the
+ * group that moves, which rests turned by -32°, and should colour itself with --logo-grain.
+ */
+export function setLogoMark(own: ReactNode) {
+  mark = own
+}
 
 // The drop plays once per app launch, not every time the sidebar remounts (focus mode).
 let dropped = false
@@ -43,17 +69,7 @@ export function Logo({ busy = false, className = '' }: { busy?: boolean; classNa
       aria-hidden
     >
       <rect width="64" height="64" rx="16" style={{ fill: 'var(--logo-ground)' }} />
-      <g className="oats-logo-grain">
-        <ellipse cx="32" cy="32" rx="11" ry="21" style={{ fill: 'var(--logo-grain)' }} />
-        <path
-          className="oats-logo-groove"
-          d="M32 15v34"
-          style={{ stroke: 'var(--logo-ground)' }}
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          opacity=".55"
-        />
-      </g>
+      <g className="oats-logo-grain">{mark}</g>
     </svg>
   )
 }
