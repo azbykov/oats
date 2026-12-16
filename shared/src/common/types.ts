@@ -158,7 +158,10 @@ export interface Recipe {
   id: string
   slug: string
   title: string
+  /** The question in a note's chat, about that one meeting. */
   prompt: string
+  /** The question in a chat over several meetings (a folder or all of them); without it, `prompt`. */
+  acrossPrompt?: string
   builtIn?: boolean
 }
 

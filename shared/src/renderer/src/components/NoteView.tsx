@@ -29,6 +29,7 @@ import { isMac } from '../lib/platform'
 import { stopTranscription } from '../lib/transcription'
 import { uid, useNote, useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
+import { FindField } from './FindField'
 import { GrainSpinner } from './Logo'
 import { NoteEditor } from './NoteEditor'
 import { TranscribePill, TranscriptDrawer } from './Transcription'
@@ -288,6 +289,23 @@ export function NoteView({ id }: { id: string }) {
   // A generated tab the user edited, waiting for them to confirm deleting it.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const notion = useNotion(id)
+  // Find in the note (⌘F): open, and bumped by every ⌘F to put the caret back in the field.
+  const [findOpen, setFindOpen] = useState(false)
+  const [findFocus, setFindFocus] = useState(0)
+  const body = useRef<HTMLDivElement>(null)
+  const findLayer = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // By the key's place, so ⌘F works on any keyboard layout; ⌘⇧F is focus mode.
+      if (e.code !== 'KeyF' || !(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      setFindOpen(true)
+      setFindFocus((n) => n + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const onNotesChange = useCallback(
     (html: string) => updateNote(id, { notesHtml: html, notesMarkdown: htmlToMarkdown(html) }),
@@ -496,88 +514,101 @@ export function NoteView({ id }: { id: string }) {
             })}
           </div>
 
-          {(note.panels.length > 0 || generating) && (
+          {(note.panels.length > 0 || generating || findOpen) && (
             <div className="mb-5 flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-xl bg-fill-soft p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setView('mine')}
-                  className={`h-7 shrink-0 cursor-default rounded-[10px] px-3 text-[13px] ${mine ? 'bg-surface-elevated font-medium text-ink-strong shadow-sm' : 'text-ink-secondary hover:text-ink-primary'}`}
-                >
-                  My notes
-                </button>
-                {note.panels.map((p) => (
+              {note.panels.length > 0 || generating ? (
+                <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-xl bg-fill-soft p-0.5">
                   <button
-                    key={p.id}
                     type="button"
-                    onClick={() => setView(p.id)}
-                    className={`group flex h-7 shrink-0 cursor-default items-center gap-1.5 rounded-[10px] px-3 text-[13px] ${view === p.id ? 'bg-surface-elevated font-medium text-ink-strong shadow-sm' : 'text-ink-secondary hover:text-ink-primary'}`}
+                    onClick={() => setView('mine')}
+                    className={`h-7 shrink-0 cursor-default rounded-[10px] px-3 text-[13px] ${mine ? 'bg-surface-elevated font-medium text-ink-strong shadow-sm' : 'text-ink-secondary hover:text-ink-primary'}`}
                   >
-                    <Sparkles size={12} className="text-ink-accent" /> {p.title}
-                    {view === p.id && !generating && (
-                      <span
-                        role="button"
-                        aria-label="Delete generated notes"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (p.edited) setConfirmDelete(p.id)
-                          else deletePanel(p.id)
-                        }}
-                        className="-mr-1 rounded p-0.5 text-ink-tertiary opacity-0 group-hover:opacity-100 hover:bg-fill-soft"
-                      >
-                        <X size={11} />
-                      </span>
-                    )}
+                    My notes
                   </button>
-                ))}
+                  {note.panels.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setView(p.id)}
+                      className={`group flex h-7 shrink-0 cursor-default items-center gap-1.5 rounded-[10px] px-3 text-[13px] ${view === p.id ? 'bg-surface-elevated font-medium text-ink-strong shadow-sm' : 'text-ink-secondary hover:text-ink-primary'}`}
+                    >
+                      <Sparkles size={12} className="text-ink-accent" /> {p.title}
+                      {view === p.id && !generating && (
+                        <span
+                          role="button"
+                          aria-label="Delete generated notes"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (p.edited) setConfirmDelete(p.id)
+                            else deletePanel(p.id)
+                          }}
+                          className="-mr-1 rounded p-0.5 text-ink-tertiary opacity-0 group-hover:opacity-100 hover:bg-fill-soft"
+                        >
+                          <X size={11} />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span />
+              )}
+              <div className="flex shrink-0 items-center gap-2">
+                <FindField root={body} layer={findLayer} open={findOpen} onOpenChange={setFindOpen} focus={findFocus} />
+                {!generating && note.panels.length > 0 && (
+                  <TemplateMenu
+                    templates={templates}
+                    label="Regenerate"
+                    icon={<RefreshCw size={13} />}
+                    onPick={generate}
+                    side="bottom"
+                    align="right"
+                  />
+                )}
               </div>
-              {!generating && (
-                <TemplateMenu
-                  templates={templates}
-                  label="Regenerate"
-                  icon={<RefreshCw size={13} />}
-                  onPick={generate}
-                  side="bottom"
-                  align="right"
+            </div>
+          )}
+
+          <div className="relative isolate">
+            {/* Find's marks, drawn under the text (FindField). */}
+            <div ref={findLayer} aria-hidden className="pointer-events-none absolute inset-0 -z-10" />
+            <div ref={body}>
+              {error && (
+                <div className="mb-4 rounded-xl border border-hairline bg-fill-soft px-3.5 py-2.5 text-[13px] text-ink-danger">
+                  {error}
+                </div>
+              )}
+
+              {mine && (
+                <NoteEditor
+                  key="mine"
+                  html={note.notesHtml}
+                  placeholder="Write notes…"
+                  onChange={onNotesChange}
+                  autofocus={!note.notesHtml && !note.title}
+                  noteId={note.id}
+                />
+              )}
+              {panel && streamingHtml !== null && (
+                <div>
+                  <div className="mb-3 flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
+                    <GrainSpinner className="size-3.5" />
+                    <span className="shimmer-text">Generating notes…</span>
+                  </div>
+                  <div className="prose-oats pb-40" dangerouslySetInnerHTML={{ __html: streamingHtml }} />
+                </div>
+              )}
+              {panel && streamingHtml === null && (
+                <NoteEditor
+                  key={panel.id}
+                  html={panel.html}
+                  placeholder="Generated notes"
+                  onChange={(html) => updatePanel(note.id, panel.id, { html, edited: true })}
+                  noteId={note.id}
                 />
               )}
             </div>
-          )}
-
-          {error && (
-            <div className="mb-4 rounded-xl border border-hairline bg-fill-soft px-3.5 py-2.5 text-[13px] text-ink-danger">
-              {error}
-            </div>
-          )}
-
-          {mine && (
-            <NoteEditor
-              key="mine"
-              html={note.notesHtml}
-              placeholder="Write notes…"
-              onChange={onNotesChange}
-              autofocus={!note.notesHtml && !note.title}
-              noteId={note.id}
-            />
-          )}
-          {panel && streamingHtml !== null && (
-            <div>
-              <div className="mb-3 flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
-                <GrainSpinner className="size-3.5" />
-                <span className="shimmer-text">Generating notes…</span>
-              </div>
-              <div className="prose-oats pb-40" dangerouslySetInnerHTML={{ __html: streamingHtml }} />
-            </div>
-          )}
-          {panel && streamingHtml === null && (
-            <NoteEditor
-              key={panel.id}
-              html={panel.html}
-              placeholder="Generated notes"
-              onChange={(html) => updatePanel(note.id, panel.id, { html, edited: true })}
-              noteId={note.id}
-            />
-          )}
+          </div>
         </div>
       </div>
 

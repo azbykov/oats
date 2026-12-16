@@ -1,11 +1,13 @@
 import { ChevronLeft, Copy, FileText, Folder, MessageSquare, MoreHorizontal, Pencil, SquareSlash, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Chat, ChatScope, Recipe } from '../../../common/types'
-import { chatMarkdown, chatSource, chatsFor, lastAnswerLine, sendChat } from '../lib/chat'
+import { chatMarkdown, chatSource, chatsFor, lastAnswerLine, recipePrompt, sendChat } from '../lib/chat'
 import { groupByDay, timeLabel } from '../lib/format'
+import { pickStartLine } from '../lib/startLines'
 import { useStore } from '../lib/store'
 import { ChatBar, ChatFeed, ChatInput, TruncatedNote } from './ChatPanel'
 import { GrainSpinner } from './Logo'
+import { NewNoteButton } from './NewNoteButton'
 import { Button, Chip, IconButton, MenuItem, Popover } from './ui'
 
 // Chats in the sidebar (docs/chats.md): every saved chat, newest activity first, and one chat
@@ -164,7 +166,9 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="drag h-[52px] shrink-0" />
+      <header className="drag titlebar-pr flex h-[52px] shrink-0 items-center justify-end">
+        <NewNoteButton />
+      </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-32">
         <div className="mx-auto w-full max-w-[760px] px-6 pt-3">
           <div className="mb-5 flex items-center gap-3">
@@ -197,7 +201,12 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
         </div>
       </div>
       <ChatBar>
-        <ChatInput placeholder="Ask anything" suggestions={1} onSend={(text, recipe) => askAll(text, recipe, false)} />
+        <ChatInput
+          placeholder="Ask anything"
+          scope="all"
+          suggestions={1}
+          onSend={(text, recipe) => askAll(text, recipe, false)}
+        />
       </ChatBar>
     </div>
   )
@@ -205,13 +214,16 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
 
 /**
  * A new chat before its first question: a greeting in light serif with a grey second line
- * (Juro's "Hello."), then the latest chats to go back to and recipes to start from (Granola).
+ * (Juro's "Hello.") that changes each time (lib/startLines), then the latest chats to go back to
+ * and recipes to start from (Granola).
  */
 function ChatStart({ onSend }: { onSend: (text: string, recipe?: Recipe) => boolean }) {
   const name = useStore((s) => s.accounts[0]?.name.split(/\s+/)[0])
   const chats = useStore((s) => s.data!.chats)
   const recipes = useStore((s) => s.data!.recipes)
   const navigate = useStore((s) => s.navigate)
+  // A new line each time the screen opens.
+  const [line] = useState(() => pickStartLine())
   const recent = [...chats].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
   const chip =
     'inline-flex h-9 max-w-72 cursor-default items-center gap-2 rounded-full border border-hairline bg-surface-elevated px-3.5 text-base text-ink-primary hover:bg-fill-soft'
@@ -219,7 +231,7 @@ function ChatStart({ onSend }: { onSend: (text: string, recipe?: Recipe) => bool
     <div className="flex flex-col gap-10 pt-[12vh] pb-8">
       <h1 className="font-display text-[44px] leading-[52px] font-extralight tracking-[-0.01em] text-ink-strong">
         {name ? `Hi ${name}, ask anything.` : 'Ask anything.'}
-        <span className="block text-ink-tertiary">Every meeting is on this computer.</span>
+        <span className="block text-ink-tertiary">{line}</span>
       </h1>
       {recent.length > 0 && (
         <section className="flex flex-col gap-2.5">
@@ -239,7 +251,7 @@ function ChatStart({ onSend }: { onSend: (text: string, recipe?: Recipe) => bool
           <h2 className="text-[11px] font-semibold tracking-[0.12em] text-ink-secondary uppercase">Recipes</h2>
           <div className="flex flex-wrap gap-2">
             {recipes.slice(0, 4).map((r) => (
-              <button key={r.id} type="button" title={`/${r.slug}`} className={chip} onClick={() => onSend(r.prompt, r)}>
+              <button key={r.id} type="button" title={`/${r.slug}`} className={chip} onClick={() => onSend(recipePrompt(r, 'all'), r)}>
                 <SquareSlash size={14} className="shrink-0 text-ink-secondary" />
                 <span className="truncate">{r.title}</span>
               </button>
@@ -285,46 +297,49 @@ export function ChatView({ id }: { id?: string }) {
         <IconButton label="Back" onClick={back}>
           <ChevronLeft size={18} />
         </IconButton>
-        {chat && (
-          <Popover
-            align="right"
-            trigger={({ toggle }) => (
-              <IconButton label="Chat options" onClick={toggle}>
-                <MoreHorizontal size={16} />
-              </IconButton>
-            )}
-          >
-            {(close) => (
-              <>
-                <MenuItem
-                  onClick={() => {
-                    close()
-                    setEditing(true)
-                  }}
-                >
-                  <Pencil size={14} /> Rename
-                </MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    close()
-                    void navigator.clipboard.writeText(chatMarkdown(chat, useStore.getState().data!.notes))
-                  }}
-                >
-                  <Copy size={14} /> Copy as Markdown
-                </MenuItem>
-                <MenuItem
-                  danger
-                  onClick={() => {
-                    close()
-                    if (confirmDelete(chat)) navigate({ view: 'chats' }, { replace: true })
-                  }}
-                >
-                  <Trash2 size={14} /> Delete
-                </MenuItem>
-              </>
-            )}
-          </Popover>
-        )}
+        <div className="flex items-center gap-1">
+          <NewNoteButton />
+          {chat && (
+            <Popover
+              align="right"
+              trigger={({ toggle }) => (
+                <IconButton label="Chat options" onClick={toggle}>
+                  <MoreHorizontal size={16} />
+                </IconButton>
+              )}
+            >
+              {(close) => (
+                <>
+                  <MenuItem
+                    onClick={() => {
+                      close()
+                      setEditing(true)
+                    }}
+                  >
+                    <Pencil size={14} /> Rename
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => {
+                      close()
+                      void navigator.clipboard.writeText(chatMarkdown(chat, useStore.getState().data!.notes))
+                    }}
+                  >
+                    <Copy size={14} /> Copy as Markdown
+                  </MenuItem>
+                  <MenuItem
+                    danger
+                    onClick={() => {
+                      close()
+                      if (confirmDelete(chat)) navigate({ view: 'chats' }, { replace: true })
+                    }}
+                  >
+                    <Trash2 size={14} /> Delete
+                  </MenuItem>
+                </>
+              )}
+            </Popover>
+          )}
+        </div>
       </header>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-40">
         <div className="mx-auto w-full max-w-[760px] px-6 pt-2">
@@ -369,6 +384,7 @@ export function ChatView({ id }: { id?: string }) {
         <TruncatedNote chat={chat} className="pointer-events-auto mb-2" />
         <ChatInput
           key={id ?? 'new'}
+          scope={chat?.scope ?? 'all'}
           autoFocus={!chat}
           disabled={gone}
           placeholder={gone ? 'This chat can only be read' : chat?.messages.length ? 'Ask a follow-up' : 'Ask anything'}

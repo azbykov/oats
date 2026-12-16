@@ -34,8 +34,20 @@ vi.mock('./ai', () => ({
   }
 }))
 
-const { chatMarkdown, chatSource, chatsFor, chatsHere, chatTitle, historyFor, lastAnswerLine, retryChat, sendChat, unanswered, HISTORY_CHARS } =
-  await import('./chat')
+const {
+  chatMarkdown,
+  chatSource,
+  chatsFor,
+  chatsHere,
+  chatTitle,
+  historyFor,
+  lastAnswerLine,
+  recipePrompt,
+  retryChat,
+  sendChat,
+  unanswered,
+  HISTORY_CHARS
+} = await import('./chat')
 const { useStore } = await import('./store')
 
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
@@ -105,6 +117,34 @@ describe('chatTitle', () => {
     const recipe: Recipe = { id: 'tldr', slug: 'tldr', title: 'TL;DR', prompt: 'Sum it up.' }
     expect(chatTitle('Sum it up.', recipe)).toBe('TL;DR')
     expect(chatTitle('Sum it up.', recipe, { title: 'Pricing sync' })).toBe('TL;DR · Pricing sync')
+  })
+})
+
+describe('recipePrompt', () => {
+  const tldr: Recipe = {
+    id: 'tldr',
+    slug: 'tldr',
+    title: 'TL;DR',
+    prompt: 'Of this meeting.',
+    acrossPrompt: 'Of these meetings.'
+  }
+
+  it('asks about the one meeting in a note and about several elsewhere', () => {
+    expect(recipePrompt(tldr, 'note')).toBe('Of this meeting.')
+    expect(recipePrompt(tldr, 'folder')).toBe('Of these meetings.')
+    expect(recipePrompt(tldr, 'all')).toBe('Of these meetings.')
+  })
+
+  it('falls back to the one prompt a recipe has', () => {
+    const own: Recipe = { id: 'x', slug: 'x', title: 'Mine', prompt: 'My question.' }
+    expect(recipePrompt(own, 'all')).toBe('My question.')
+  })
+
+  it('has a prompt for several meetings in every built-in recipe', async () => {
+    for (const app of ['oats', 'rye']) {
+      const { product } = await import(`../../../../../apps/${app}/src/product.ts`)
+      for (const r of product.recipes as Recipe[]) expect(r.acrossPrompt, `${app} ${r.id}`).toBeTruthy()
+    }
   })
 })
 

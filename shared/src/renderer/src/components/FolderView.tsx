@@ -1,13 +1,14 @@
-import { ChevronLeft, Folder, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, Folder, MoreHorizontal, Trash2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
+import { NewNoteButton } from './NewNoteButton'
 import { NoteList } from './NoteList'
 import { Button, IconButton, MenuItem, Popover } from './ui'
 
 export function FolderView({ id }: { id: string }) {
   const folder = useStore((s) => s.data!.folders.find((f) => f.id === id))
   const notes = useStore((s) => s.data!.notes)
-  const { renameFolder, deleteFolder, navigate, back, createNote } = useStore.getState()
+  const { renameFolder, deleteFolder, navigate, back } = useStore.getState()
 
   if (!folder) return null
   const inFolder = notes
@@ -21,13 +22,7 @@ export function FolderView({ id }: { id: string }) {
           <ChevronLeft size={18} />
         </IconButton>
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate({ view: 'note', id: createNote({ folderIds: [id] }).id })}
-          >
-            <Plus size={14} /> New note
-          </Button>
+          <NewNoteButton folderId={id} />
           <Popover
             align="right"
             trigger={({ toggle }) => (

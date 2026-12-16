@@ -14,6 +14,11 @@ const TITLE_CHARS = 60
 
 const now = () => new Date().toISOString()
 
+/** What a recipe asks: about the one meeting in a note's chat, about several anywhere else. */
+export function recipePrompt(recipe: Recipe, scope: ChatScope) {
+  return scope === 'note' ? recipe.prompt : (recipe.acrossPrompt ?? recipe.prompt)
+}
+
 /** A new chat's title: the first question cut at a word, or the recipe it was asked with. */
 export function chatTitle(question: string, recipe?: Recipe, note?: Pick<Note, 'title'>) {
   if (recipe) return note ? `${recipe.title} · ${noteTitle(note)}` : recipe.title
