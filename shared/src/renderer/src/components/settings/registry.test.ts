@@ -16,6 +16,8 @@ beforeAll(async () => {
   // platform.ts reads the preload's bridge when it loads.
   ;(globalThis as { window?: unknown }).window = { oats: { platform: 'darwin' } }
   productModule = await import('../../lib/product')
+  // As in the app, a profile is in place before the registry reads its texts.
+  productModule.setProduct(oats)
   registry = await import('./registry')
 })
 

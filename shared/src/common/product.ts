@@ -11,6 +11,12 @@ export interface ProductFeatures {
   cloudTranscription: boolean
 }
 
+/** Texts that differ between the apps; the rest stays in the shared code. */
+export interface ProductStrings {
+  /** The setting that shows the capsule at the screen's edge while transcribing. */
+  liveIndicator: string
+}
+
 export interface Product {
   /** The app's name, as shown in the window, dialogs and texts. */
   name: string
@@ -24,6 +30,7 @@ export interface Product {
   templates: Template[]
   recipes: Recipe[]
   features: ProductFeatures
+  strings: ProductStrings
   /**
    * Days a session's audio may wait on disk for its transcript to be rebuilt (live
    * transcription failed and so did every retry since); then it is deleted, recovered or

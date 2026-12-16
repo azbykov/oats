@@ -10,7 +10,7 @@ export function SettingsPage({ title, description, children }: { title: string; 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 pt-3 pb-16">
       <div className="mb-5 flex flex-col gap-1 px-2">
-        <h1 className="font-display text-[28px] tracking-tight text-ink-strong">{title}</h1>
+        <h1 className="font-display text-h2 font-light text-ink-strong">{title}</h1>
         {description && <div className="text-[13px] text-ink-secondary">{description}</div>}
       </div>
       {children}

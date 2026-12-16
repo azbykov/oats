@@ -28,9 +28,6 @@ export function initMeetingPill(d: Deps) {
     closeMeetingPill()
     if (app) deps?.onAction(app, action)
   })
-  ipcMain.on('pill:ignore-mouse', (_e, ignore: boolean) => {
-    pill?.setIgnoreMouseEvents(ignore, { forward: true })
-  })
 }
 
 export function showMeetingPill(app: MeetingApp) {

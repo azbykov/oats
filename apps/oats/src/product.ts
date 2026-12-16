@@ -92,6 +92,8 @@ const recipes: Recipe[] = [
     slug: 'action-items',
     title: 'List my action items',
     prompt: 'List the action items that are mine, then everyone else\'s, grouped by owner.',
+    acrossPrompt:
+      'List my open action items from these meetings, then everyone else\'s, grouped by owner, with the meeting each one came from.',
     builtIn: true
   },
   {
@@ -99,6 +101,8 @@ const recipes: Recipe[] = [
     slug: 'follow-up-email',
     title: 'Write follow-up email',
     prompt: 'Draft a concise follow-up email to the attendees summarizing decisions and next steps.',
+    acrossPrompt:
+      'Draft a concise follow-up email for the latest of these meetings, summarizing decisions and next steps.',
     builtIn: true
   },
   {
@@ -106,6 +110,8 @@ const recipes: Recipe[] = [
     slug: 'tldr',
     title: 'TL;DR',
     prompt: 'Give me a 3-bullet TL;DR of this meeting.',
+    acrossPrompt:
+      'Give me a TL;DR of these meetings: up to 3 bullets each, newest first.',
     builtIn: true
   },
   {
@@ -113,6 +119,8 @@ const recipes: Recipe[] = [
     slug: 'what-did-i-miss',
     title: 'What did I miss?',
     prompt: 'I joined late or zoned out. What happened in the last part of the conversation?',
+    acrossPrompt:
+      'What happened in these meetings that I should know about? Start with decisions and anything waiting on me.',
     builtIn: true
   },
   {
@@ -120,6 +128,8 @@ const recipes: Recipe[] = [
     slug: 'coach-me',
     title: 'Coach me',
     prompt: 'Based on how I spoke in this meeting, give me candid, specific coaching on what I could do better.',
+    acrossPrompt:
+      'Based on how I spoke across these meetings, give me candid, specific coaching: patterns that repeat, not one-offs.',
     builtIn: true
   }
 ]
@@ -132,5 +142,6 @@ export const product: Product = {
   templates,
   recipes,
   features: { notion: true, cloudTranscription: true },
+  strings: { liveIndicator: 'Live meeting indicator' },
   notion: { databaseTitle: 'Oats Notes', idProperty: 'Oats ID' }
 }

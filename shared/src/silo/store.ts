@@ -3,6 +3,9 @@ import { closeSync, existsSync, fsyncSync, openSync, readFileSync, readSync, ren
 import { join } from 'node:path'
 import type {
   AppData,
+  Chat,
+  ChatRecord,
+  ChatTurn,
   DataOp,
   Folder,
   Note,
@@ -119,6 +122,43 @@ CREATE TABLE IF NOT EXISTS chunk_notes (
 -- Templates and recipes the user made; the built-in ones come from the app.
 CREATE TABLE IF NOT EXISTS templates (id TEXT PRIMARY KEY, position INTEGER NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, position INTEGER NOT NULL, data TEXT NOT NULL);
+
+-- Chats outlive the note or folder they were started in, so no foreign key to either.
+CREATE TABLE IF NOT EXISTS chats (
+  seq INTEGER PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  folder_id TEXT,
+  note_id TEXT,
+  refs TEXT NOT NULL,
+  provider TEXT,
+  model TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chats_updated ON chats (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  seq INTEGER PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  meta TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, position);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5 (
+  content, content = 'chat_messages', content_rowid = 'seq', tokenize = 'trigram case_sensitive 0'
+);
+CREATE TRIGGER IF NOT EXISTS chat_messages_fts_insert AFTER INSERT ON chat_messages BEGIN
+  INSERT INTO chat_messages_fts (rowid, content) VALUES (new.seq, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS chat_messages_fts_delete AFTER DELETE ON chat_messages BEGIN
+  INSERT INTO chat_messages_fts (chat_messages_fts, rowid, content) VALUES ('delete', old.seq, old.content);
+END;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5 (
   title, notes_markdown, content = 'notes', content_rowid = 'seq', tokenize = 'trigram case_sensitive 0'
@@ -397,6 +437,46 @@ function putList(table: 'templates' | 'recipes', items: (Template | Recipe)[]) {
   items.filter((t) => !t.builtIn).forEach((t, i) => insert.run(t.id, i, JSON.stringify(t)))
 }
 
+// Never INSERT OR REPLACE here: replacing the row would delete it first, and its messages with it.
+function putChat(c: ChatRecord) {
+  open()
+    .prepare(
+      `INSERT INTO chats (id, title, scope, folder_id, note_id, refs, provider, model, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET title = excluded.title, scope = excluded.scope, folder_id = excluded.folder_id,
+         note_id = excluded.note_id, refs = excluded.refs, provider = excluded.provider, model = excluded.model,
+         created_at = excluded.created_at, updated_at = excluded.updated_at`
+    )
+    .run(
+      c.id,
+      c.title,
+      c.scope,
+      val(c.folderId),
+      val(c.noteId),
+      JSON.stringify(c.refs),
+      val(c.provider),
+      val(c.model),
+      c.createdAt,
+      c.updatedAt
+    )
+}
+
+/** What of a message is kept as JSON in its meta column. */
+function turnMeta({ role: _r, content: _c, createdAt: _d, ...meta }: ChatTurn) {
+  return Object.keys(meta).length ? JSON.stringify(meta) : null
+}
+
+function appendTurns(chatId: string, turns: ChatTurn[]) {
+  const d = open()
+  const { next } = d
+    .prepare('SELECT coalesce(max(position) + 1, 0) AS next FROM chat_messages WHERE chat_id = ?')
+    .get(chatId) as { next: number }
+  const insert = d.prepare(
+    'INSERT INTO chat_messages (chat_id, position, role, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  )
+  turns.forEach((t, i) => insert.run(chatId, next + i, t.role, t.content, turnMeta(t), t.createdAt))
+}
+
 function putMeta(key: string, value: string) {
   open()
     .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
@@ -435,6 +515,16 @@ function apply(op: DataOp, sealed?: string) {
       return putList('recipes', op.recipes)
     case 'settings':
       return putSettings(op.settings, sealed)
+    case 'chat':
+      return putChat(op.chat)
+    case 'chat-append':
+      return appendTurns(op.chatId, op.turns)
+    case 'chat-replace':
+      d.prepare('DELETE FROM chat_messages WHERE chat_id = ?').run(op.chatId)
+      return appendTurns(op.chatId, op.turns)
+    case 'chat-delete':
+      // Its messages go with it (ON DELETE CASCADE).
+      return d.prepare('DELETE FROM chats WHERE id = ?').run(op.id)
   }
 }
 
@@ -538,9 +628,38 @@ function loadData(): AppData {
     createdAt: r.created_at as string
   }))
 
+  const messages = new Map<string, ChatTurn[]>()
+  for (const r of rows('SELECT chat_id, role, content, meta, created_at FROM chat_messages ORDER BY chat_id, position')) {
+    const list = messages.get(r.chat_id as string) ?? []
+    list.push({
+      role: r.role as ChatTurn['role'],
+      content: r.content as string,
+      createdAt: r.created_at as string,
+      ...parse<Partial<ChatTurn>>(r.meta, {})
+    })
+    messages.set(r.chat_id as string, list)
+  }
+  const chats: Chat[] = rows('SELECT * FROM chats ORDER BY updated_at DESC, seq DESC').map((r) => {
+    const id = r.id as string
+    return {
+      id,
+      title: r.title as string,
+      scope: r.scope as Chat['scope'],
+      ...(r.folder_id != null && { folderId: r.folder_id as string }),
+      ...(r.note_id != null && { noteId: r.note_id as string }),
+      messages: messages.get(id) ?? [],
+      refs: parse(r.refs, {}),
+      ...(r.provider != null && { provider: r.provider as Chat['provider'] }),
+      ...(r.model != null && { model: r.model as string }),
+      createdAt: r.created_at as string,
+      updatedAt: r.updated_at as string
+    }
+  })
+
   return {
     notes,
     folders,
+    chats,
     templates: state.templates,
     recipes: [...defaults.recipes, ...userRecipes],
     settings: state.settings
@@ -562,6 +681,26 @@ function searchNotes(query: string): string[] {
   ]
   for (const sql of queries) for (const r of d.prepare(sql).all(match) as { id: string }[]) ids.add(r.id)
   return [...ids]
+}
+
+/**
+ * Ids of chats with a message that contains every word of `query`, most recently active first.
+ * Titles are matched in the window, which has them all and folds case in any script.
+ */
+function searchChats(query: string): string[] {
+  const words = query.trim().split(/\s+/).filter((w) => [...w].length >= 3)
+  if (!words.length) return []
+  const match = words.map((w) => `"${w.replace(/"/g, '""')}"`).join(' ')
+  const rows = open()
+    .prepare(
+      `SELECT DISTINCT c.id FROM chat_messages_fts f
+       JOIN chat_messages m ON m.seq = f.rowid
+       JOIN chats c ON c.id = m.chat_id
+       WHERE chat_messages_fts MATCH ?
+       ORDER BY c.updated_at DESC, c.seq DESC`
+    )
+    .all(match) as { id: string }[]
+  return rows.map((r) => r.id)
 }
 
 /** What semantic search splits into passages: a note's text, generated notes and transcript. */
@@ -676,6 +815,7 @@ export const api: SiloApi = {
   sealedSecrets,
   compact,
   searchNotes,
+  searchChats,
   noteForIndex,
   allNoteIds,
   indexStats,

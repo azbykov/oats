@@ -5,18 +5,22 @@ import { shortcut } from '../lib/platform'
 import { upcomingEvents } from '../lib/upcoming'
 import { useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
+import { NewNoteButton } from './NewNoteButton'
 import { NoteList } from './NoteList'
 import { Avatar, Button } from './ui'
 
+/** The day as Granola's "Coming up" shows it: a large light numeral, the month and weekday beside it. */
 function DateBadge({ date }: { date: Date }) {
+  const today = date.toDateString() === new Date().toDateString()
   return (
-    <div className="flex w-12 shrink-0 flex-col items-center pt-0.5">
-      <span className="text-[11px] font-semibold tracking-wide text-ink-danger uppercase">
-        {date.toLocaleDateString(undefined, { month: 'short' })}
-      </span>
-      <span className="font-display text-[26px] leading-none text-ink-strong">{date.getDate()}</span>
-      <span className="mt-0.5 text-[11px] text-ink-tertiary">
-        {date.toLocaleDateString(undefined, { weekday: 'short' })}
+    <div className="flex w-[150px] shrink-0 items-center gap-3 self-start pt-1 pl-1">
+      <span className="font-display text-[40px] leading-10 font-light text-ink-strong">{date.getDate()}</span>
+      <span className="flex flex-col gap-0.5 text-sm">
+        <span className="flex items-center gap-1.5 font-medium text-ink-primary">
+          {date.toLocaleDateString(undefined, { month: 'long' })}
+          {today && <span className="size-1.5 rounded-full bg-fill-accent" title="Today" />}
+        </span>
+        <span className="text-ink-secondary">{date.toLocaleDateString(undefined, { weekday: 'short' })}</span>
       </span>
     </div>
   )
@@ -34,15 +38,15 @@ function EventRow({ event }: { event: CalendarEvent }) {
   return (
     <div
       onClick={open}
-      className="group flex cursor-default items-center gap-3 rounded-lg py-1.5 pr-1.5 pl-2 hover:bg-fill-soft"
+      className="group flex cursor-default items-center gap-3.5 rounded-xl py-2 pr-2 pl-2 hover:bg-fill-soft"
     >
       <span
-        className={`h-8 w-[3px] shrink-0 rounded-full ${live ? 'bg-oats-grass' : 'bg-event-blue'}`}
+        className={`h-9 w-[3px] shrink-0 rounded-full ${live ? 'bg-oats-grass' : 'bg-event-blue'}`}
         style={!live && event.color ? { background: event.color } : undefined}
       />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[14px] text-ink-primary">{event.title}</div>
-        <div className="text-[12px] text-ink-tertiary tabular-nums">
+        <div className="truncate text-[15px] leading-5 font-medium text-ink-primary">{event.title}</div>
+        <div className="mt-[3px] text-sm text-ink-secondary tabular-nums">
           {timeLabel(event.start)} – {timeLabel(event.end)}
         </div>
       </div>
@@ -66,8 +70,13 @@ function EventRow({ event }: { event: CalendarEvent }) {
         </Button>
       )}
       {live && (
-        <Button variant="accent" size="sm" onClick={open}>
-          Take notes
+        // The one lime button on the screen, as in Juro: the meeting that is on now.
+        <Button
+          size="lg"
+          className="bg-oats-green-200 text-oats-neutral-800 hover:bg-oats-green-300"
+          onClick={open}
+        >
+          <span className="size-2 rounded-full bg-current" /> Take notes
         </Button>
       )}
     </div>
@@ -90,9 +99,9 @@ function ComingUp() {
   const days = [...byDay.entries()].slice(0, 3)
 
   return (
-    <section className="group/coming-up mb-8">
-      <h2 className="mb-3 px-1 text-[20px] font-semibold tracking-tight text-ink-strong">Coming up</h2>
-      <div className="rounded-2xl border border-hairline bg-surface-elevated p-3 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+    <section className="group/coming-up mb-9">
+      <h1 className="mb-3.5 font-display text-h1 font-light tracking-[-0.01em] text-ink-strong">Coming up</h1>
+      <div className="rounded-[20px] border border-oats-neutral-200 bg-surface-elevated p-3 dark:border-hairline">
         {!hasCalendar && (
           <div className="flex items-center gap-3 p-2">
             <span className="flex size-10 items-center justify-center rounded-xl bg-oats-green-50 text-ink-accent dark:bg-oats-green-700">
@@ -129,7 +138,7 @@ function ComingUp() {
           <p className="p-2 text-[13px] text-ink-tertiary">No upcoming meetings this week.</p>
         )}
         {days.map(([key, list], i) => (
-          <div key={key} className={`flex gap-2 ${i > 0 ? 'mt-2 border-t border-hairline pt-3' : ''}`}>
+          <div key={key} className={`flex gap-3 px-2 py-1.5 ${i > 0 ? 'mt-1.5 border-t border-dashed border-oats-neutral-300 pt-3 dark:border-hairline' : ''}`}>
             <DateBadge date={new Date(list[0].start)} />
             <div className="min-w-0 flex-1">
               {list.map((e) => (
@@ -149,9 +158,11 @@ export function Home() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="drag h-[52px] shrink-0" />
+      <header className="drag titlebar-pr flex h-[52px] shrink-0 items-center justify-end">
+        <NewNoteButton />
+      </header>
       <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-        <div className="mx-auto w-full max-w-2xl px-6">
+        <div className="mx-auto w-full max-w-[760px] px-6 pt-3">
           <ComingUp />
           <NoteList notes={sorted} empty={`Your notes will show up here. Press ${shortcut('N')} to start one.`} />
         </div>

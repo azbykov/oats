@@ -148,7 +148,7 @@ export function TemplatesView() {
       <div className="min-h-0 flex-1 overflow-y-auto pb-16">
         <div className="mx-auto w-full max-w-2xl px-6">
           <div className="mb-1 flex items-center justify-between">
-            <h1 className="font-display text-[28px] tracking-tight text-ink-strong">Templates</h1>
+            <h1 className="font-display text-h1 font-light tracking-[-0.01em] text-ink-strong">Templates</h1>
             <Button
               variant="outline"
               onClick={() => setEditing({ id: uid(), title: '', description: '', sections: [{ heading: '', instructions: '' }] })}

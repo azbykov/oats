@@ -68,6 +68,38 @@ export type PillAction =
   | { type: 'dismiss' }
   | { type: 'ignore-app' }
 
+/**
+ * What the live indicator (main/indicator.ts) shows, sent by the main window, which records.
+ * Nothing is sent (null) when there is nothing to show.
+ */
+export interface IndicatorState {
+  noteId: string
+  /** "starting": capture is starting or the Whisper model loads; a spinner stands in for the level. */
+  status: 'starting' | 'recording'
+  /** The clock runs on from `elapsedMs` at `at`; otherwise it stands still. */
+  running: boolean
+  /** The note's recorded time at `at` (Date.now()). */
+  elapsedMs: number
+  at: number
+  /** The end of the transcript (lines of the same speaker joined), shown on hover. */
+  lines: { id: string; speaker: Speaker; text: string }[]
+  /** What is being said right now, not final yet. */
+  partials: Record<Speaker, string>
+}
+
+/** Where the capsule is in the indicator window: it stays put on screen while the window widens. */
+export interface IndicatorLayout {
+  expanded: boolean
+  /** The capsule's top, from the window's top. */
+  capsuleTop: number
+}
+
+/** What the indicator window gets: the state, or a made-up one for the settings preview. */
+export interface IndicatorView extends IndicatorState {
+  theme: Theme
+  preview: boolean
+}
+
 /** Sent to the main window to start notes for a detected call. */
 export interface MeetingStart {
   app: MeetingApp
@@ -158,7 +190,10 @@ export interface Recipe {
   id: string
   slug: string
   title: string
+  /** The question in a note's chat, about that one meeting. */
   prompt: string
+  /** The question in a chat over several meetings (a folder or all of them); without it, `prompt`. */
+  acrossPrompt?: string
   builtIn?: boolean
 }
 
@@ -328,6 +363,8 @@ export interface Settings {
   showSoloEvents: boolean
   /** macOS: the next meeting and the time until it starts, in the menu bar. */
   menuBarMeeting: boolean
+  /** A small capsule at the screen's right edge while a note is transcribed and the app isn't in front. */
+  liveIndicator: boolean
 }
 
 export interface ChatMessage {
@@ -360,6 +397,54 @@ export interface SemanticHit {
 /** A note without its transcript and generated panels, which are stored and sent apart. */
 export type NoteRecord = Omit<Note, 'transcript' | 'panels'>
 
+/** One message of a saved chat. */
+export interface ChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: string
+  /**
+   * Answers only: how the answer ended. "cancelled" — the user stopped it, the text so far is kept;
+   * "error" — no answer came. An answer cut off by quitting the app is never saved: that is a
+   * question with no answer after it.
+   */
+  status?: 'completed' | 'cancelled' | 'error'
+  /** What went wrong, with status "error". */
+  error?: string
+  /** How many meetings were read out of how many were found ("Read 8 of 23 meetings"). */
+  read?: { count: number; of: number }
+  /** The model that answered, so an old chat shows which model said what. */
+  model?: string
+  /** The slug of the recipe the question was asked with, for the "/tldr" label above it. */
+  recipe?: string
+}
+
+/** A saved conversation with the chat, started on the home page, in a note or in a folder. */
+export interface Chat {
+  id: string
+  /** From the first question; the user can rename it. */
+  title: string
+  /** Where it was started and which notes it answers from. Never changes after it is created. */
+  scope: ChatScope
+  /** Set for scope "folder". */
+  folderId?: string
+  /** Set for scope "note". */
+  noteId?: string
+  messages: ChatTurn[]
+  /** Note id → what the answers cite it by (m1, m2…), so old answers keep their links. */
+  refs: Record<string, string>
+  /**
+   * The model picked in this chat. It applies only while `provider` is still the one chosen in
+   * Settings › AI; otherwise, or when unset, the chat uses the model from the settings.
+   */
+  provider?: AiProvider
+  model?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** A chat without its messages, which are stored and sent apart. */
+export type ChatRecord = Omit<Chat, 'messages'>
+
 /** One change the renderer saves; it sends these instead of the whole AppData. */
 export type DataOp =
   | { type: 'note'; note: NoteRecord }
@@ -371,10 +456,18 @@ export type DataOp =
   | { type: 'templates'; templates: Template[] }
   | { type: 'recipes'; recipes: Recipe[] }
   | { type: 'settings'; settings: Settings }
+  | { type: 'chat'; chat: ChatRecord }
+  /** Messages added at the end of a chat: every new question and answer. */
+  | { type: 'chat-append'; chatId: string; turns: ChatTurn[] }
+  /** All the messages of a chat, when an earlier one changed (Retry replaces the answer it retries). */
+  | { type: 'chat-replace'; chatId: string; turns: ChatTurn[] }
+  | { type: 'chat-delete'; id: string }
 
 export interface AppData {
   notes: Note[]
   folders: Folder[]
+  /** Newest activity first. */
+  chats: Chat[]
   templates: Template[]
   recipes: Recipe[]
   settings: Settings

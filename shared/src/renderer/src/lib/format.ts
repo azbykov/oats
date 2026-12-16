@@ -15,6 +15,20 @@ export function dayLabel(iso: string) {
   return d.toLocaleDateString(undefined, opts)
 }
 
+/** How long ago, as short as it gets: "now", "5m", "3h", "5d", "2w", "1mo", "1y". */
+export function shortAge(iso: string, now = Date.now()) {
+  const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d`
+  if (days < 30) return `${Math.floor(days / 7)}w`
+  if (days < 365) return `${Math.floor(days / 30)}mo`
+  return `${Math.floor(days / 365)}y`
+}
+
 export const timeLabel = (iso: string) =>
   new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
@@ -55,13 +69,14 @@ export function transcriptText(note: Pick<Note, 'transcript' | 'speakers'>) {
     .join('\n')
 }
 
-export function groupByDay(notes: Note[]) {
-  const groups: { label: string; notes: Note[] }[] = []
-  for (const n of notes) {
-    const label = dayLabel(n.createdAt)
+/** Consecutive items under "Today", "Yesterday" or a date; they come sorted, newest first. */
+export function groupByDay<T extends { createdAt: string }>(items: T[], at: (t: T) => string = (t) => t.createdAt) {
+  const groups: { label: string; items: T[] }[] = []
+  for (const n of items) {
+    const label = dayLabel(at(n))
     const g = groups.at(-1)
-    if (g && g.label === label) g.notes.push(n)
-    else groups.push({ label, notes: [n] })
+    if (g && g.label === label) g.items.push(n)
+    else groups.push({ label, items: [n] })
   }
   return groups
 }

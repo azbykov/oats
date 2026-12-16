@@ -52,6 +52,11 @@ const SETTINGS = {
     page: 'preferences',
     aliases: ['calls', 'zoom', 'meet', 'teams', 'meeting card', 'notifications']
   },
+  'live-indicator': {
+    title: product.strings.liveIndicator,
+    page: 'preferences',
+    aliases: ['recording indicator', 'transcribing', 'floating', 'screen edge', 'nub', 'overlay']
+  },
 
   // Calendar
   'menu-bar-meeting': {

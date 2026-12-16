@@ -1,4 +1,4 @@
-import { Palette, Power, Radar, UserRound } from 'lucide-react'
+import { AudioLines, Palette, Power, Radar, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { LoginItem, Settings } from '../../../../common/types'
 import { isMac } from '../../lib/platform'
@@ -81,6 +81,20 @@ export function PreferencesPage() {
             disabled={helper === false}
             onChange={set('detectMeetings')}
           />
+        </Row>
+        <Row
+          setting="live-indicator"
+          icon={<AudioLines size={16} />}
+          description={`While a note is being transcribed and ${product.name} isn’t in front, a small capsule at the right edge of the screen shows the sound level and the time. Click it to open the note, hover to read the live transcript, drag it up or down.`}
+          below={
+            <div>
+              <Button variant="outline" size="sm" onClick={() => window.oats.previewLiveIndicator()}>
+                Preview
+              </Button>
+            </div>
+          }
+        >
+          <Switch label={product.strings.liveIndicator} checked={settings.liveIndicator} onChange={set('liveIndicator')} />
         </Row>
       </Card>
     </SettingsPage>
