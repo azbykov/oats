@@ -206,6 +206,9 @@ export async function loadData(): Promise<AppData> {
 /** Ids of notes whose title, notes, generated notes or transcript contain every word of `query`. */
 export const searchNotes = (query: string) => call('searchNotes', query)
 
+/** Ids of chats with a message containing every word of `query`, latest first. */
+export const searchChats = (query: string) => call('searchChats', query)
+
 // For semantic search (semantic.ts).
 export const noteForIndex = (id: string) => call('noteForIndex', id)
 export const allNoteIds = () => call('allNoteIds')

@@ -1,4 +1,4 @@
-import { FileText, Folder, Search, Settings2, Sparkles, SquarePen } from 'lucide-react'
+import { FileText, Folder, MessageSquare, Search, Settings2, Sparkles, SquarePen } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { SemanticHit } from '../../../common/types'
 import { dayLabel, noteTitle } from '../lib/format'
@@ -16,6 +16,8 @@ type Result = {
 }
 
 const RELATED = 5
+/** Chats under the notes: a few, so they don't push the notes out of view. */
+const CHATS = 3
 // e5 scores everything fairly high: related passages measured ~0.84–0.89, unrelated ~0.74–0.78.
 const RELATED_MIN_SCORE = 0.8
 const RELATED_BELOW_BEST = 0.04
@@ -33,17 +35,23 @@ export function SearchDialog() {
   const data = useStore((s) => s.data!)
   const [q, setQ] = useState('')
   const [index, setIndex] = useState(0)
-  // Notes the full-text index matched for the current query (words of 3+ characters).
+  // Notes and chats the full-text index matched for the current query (words of 3+ characters).
   const [found, setFound] = useState<{ q: string; ids: Set<string> } | null>(null)
+  const [foundChats, setFoundChats] = useState<{ q: string; ids: Set<string> } | null>(null)
 
   useEffect(() => {
     const query = q.trim()
     if (!query.split(/\s+/).some((w) => [...w].length >= 3)) {
       setFound(null)
+      setFoundChats(null)
       return
     }
     let live = true
     window.oats.searchNotes(query).then((ids) => live && setFound({ q: query, ids: new Set(ids) }))
+    window.oats
+      .searchChats(query)
+      .then((ids) => live && setFoundChats({ q: query, ids: new Set(ids) }))
+      .catch(() => {})
     return () => {
       live = false
     }
@@ -122,6 +130,26 @@ export function SearchDialog() {
       out.push({ key: n.id, icon: <FileText size={15} />, title, subtitle, run: () => navigate({ view: 'note', id: n.id }) })
       if (out.length > 40) break
     }
+    // Chats only for a query: with none, they'd crowd out "New note" and the latest notes.
+    if (query) {
+      const indexedChats = foundChats && foundChats.q.toLowerCase() === query ? foundChats.ids : null
+      let added = 0
+      for (const c of data.chats) {
+        if (added >= CHATS) break
+        const inTitle = c.title.toLowerCase().includes(query)
+        const hit = c.messages.map((t) => snippet(t.content, query)).find(Boolean)
+        if (!inTitle && !hit && !indexedChats?.has(c.id)) continue
+        out.push({
+          key: `chat-${c.id}`,
+          icon: <MessageSquare size={15} />,
+          title: c.title,
+          subtitle: hit ?? dayLabel(c.updatedAt),
+          run: () => navigate({ view: 'chat', id: c.id }),
+          group: added === 0 ? 'Chats' : undefined
+        })
+        added++
+      }
+    }
     if (query && related && related.q.toLowerCase() === query) {
       const shown = new Set(out.map((r) => r.key))
       const byId = new Map(data.notes.map((n) => [n.id, n]))
@@ -156,7 +184,7 @@ export function SearchDialog() {
       }))
     if (settings.length && out[0] && !out[0].group) out[0] = { ...out[0], group: 'Notes' }
     return [...settings, ...out]
-  }, [q, data, found, related])
+  }, [q, data, found, foundChats, related])
 
   if (!open) return null
   const choose = (r?: Result) => {
@@ -192,7 +220,7 @@ export function SearchDialog() {
               }
               if (e.key === 'Enter') choose(results[index])
             }}
-            placeholder="Search notes, transcripts, folders and settings"
+            placeholder="Search notes, transcripts, chats, folders and settings"
             className="h-12 flex-1 bg-transparent text-[15px] text-ink-primary outline-none placeholder:text-ink-tertiary"
           />
         </div>

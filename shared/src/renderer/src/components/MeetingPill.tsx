@@ -1,39 +1,13 @@
 import { ChevronDown, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PillState } from '../../../common/types'
+import { useClickThrough, useFloatingTheme } from './floating'
 import { DancingBars } from './ui'
 
 // Content of the floating "meeting detected" window (main/pill.ts). The window is
-// transparent and lets clicks through, except over elements marked data-hit.
+// transparent and lets clicks through, except over elements marked data-hit (floating.ts).
 
 const AUTO_DISMISS_MS = 10_000
-
-function useTheme(theme: PillState['theme'] | undefined) {
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () =>
-      document.documentElement.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && media.matches))
-    apply()
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
-  }, [theme])
-}
-
-/** Only the card and its menu catch the mouse; everything else passes through. */
-function useClickThrough() {
-  useEffect(() => {
-    let over = false
-    const onMove = (e: MouseEvent) => {
-      const hit = !!(e.target as Element | null)?.closest?.('[data-hit]')
-      if (hit !== over) {
-        over = hit
-        window.oats.setPillIgnoreMouse(!hit)
-      }
-    }
-    window.addEventListener('mousemove', onMove)
-    return () => window.removeEventListener('mousemove', onMove)
-  }, [])
-}
 
 export function MeetingPill() {
   const [state, setState] = useState<PillState | null>(null)
@@ -49,7 +23,7 @@ export function MeetingPill() {
       setElapsed(0)
     })
   }, [])
-  useTheme(state?.theme)
+  useFloatingTheme(state?.theme)
   useClickThrough()
 
   // Counts down only while the user isn't looking at it.

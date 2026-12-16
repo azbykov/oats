@@ -44,6 +44,7 @@ export interface SiloApi {
   sealedSecrets(): string | undefined
   compact(): void
   searchNotes(query: string): string[]
+  searchChats(query: string): string[]
   noteForIndex(id: string): NoteForIndex | null
   allNoteIds(): string[]
   indexStats(): { indexed: number; total: number }

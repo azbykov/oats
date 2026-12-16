@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../common/defaults'
 import type { Product, Prompts } from '../common/product'
-import type { Note, NoteRecord, Panel, Recipe, Template, TranscriptSegment } from '../common/types'
+import type { Chat, ChatRecord, ChatTurn, Note, NoteRecord, Panel, Recipe, Template, TranscriptSegment } from '../common/types'
 
 // An app of the tests' own: the store only cares that built-in templates and recipes come
 // first and are never saved.
@@ -22,6 +22,7 @@ const PRODUCT: Product = {
   templates: BUILT_IN_TEMPLATES,
   recipes: BUILT_IN_RECIPES,
   features: { notion: true, cloudTranscription: true },
+  strings: { liveIndicator: 'Live indicator' },
   notion: { databaseTitle: 'Test Notes', idProperty: 'Test ID' }
 }
 const PROMPTS: Prompts = { enhance: () => ({ system: '', messages: [] }), chat: () => ({ system: '', messages: [] }) }
@@ -144,6 +145,7 @@ describe('notes', () => {
     expect(await store.loadData()).toEqual({
       notes: [],
       folders: [],
+      chats: [],
       templates: BUILT_IN_TEMPLATES,
       recipes: BUILT_IN_RECIPES,
       settings: DEFAULT_SETTINGS
@@ -268,6 +270,164 @@ describe('notes', () => {
     // The store still works after the rollback.
     await store.applyOps([{ type: 'note', note: record('c') }])
     expect((await store.loadData()).notes).toHaveLength(2)
+  })
+})
+
+const chatRecord = (id: string, patch: Partial<ChatRecord> = {}): ChatRecord => ({
+  id,
+  title: id,
+  scope: 'all',
+  refs: {},
+  createdAt: '2026-01-01T10:00:00.000Z',
+  updatedAt: '2026-01-01T10:00:00.000Z',
+  ...patch
+})
+
+const turn = (content: string, patch: Partial<ChatTurn> = {}): ChatTurn => ({
+  role: 'user',
+  content,
+  createdAt: '2026-01-01T10:00:00.000Z',
+  ...patch
+})
+
+describe('chats', () => {
+  it('reads back a chat and its messages, after a restart too, newest activity first', async () => {
+    const full: Chat = {
+      ...chatRecord('a', {
+        title: 'Pricing with Andrew',
+        scope: 'folder',
+        folderId: 'f1',
+        refs: { n1: 'm1', n2: 'm2' },
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        updatedAt: '2026-01-02T10:00:00.000Z'
+      }),
+      messages: [
+        turn('/tldr What did we decide?', { recipe: 'tldr' }),
+        turn('We agreed on [the price](meeting://m1).', {
+          role: 'assistant',
+          status: 'completed',
+          read: { count: 8, of: 23 },
+          model: 'claude-opus-5-5'
+        }),
+        turn('And the date?'),
+        turn('', { role: 'assistant', status: 'error', error: 'Network is down' })
+      ]
+    }
+    const noteChat: Chat = { ...chatRecord('b', { scope: 'note', noteId: 'n1' }), messages: [] }
+
+    let store = await launch()
+    const { messages, ...rest } = full
+    await store.applyOps([
+      { type: 'chat', chat: rest },
+      { type: 'chat-append', chatId: 'a', turns: messages.slice(0, 2) },
+      { type: 'chat-append', chatId: 'a', turns: messages.slice(2) },
+      { type: 'chat', chat: chatRecord('b', { scope: 'note', noteId: 'n1' }) }
+    ])
+    expect((await store.loadData()).chats).toEqual([full, noteChat])
+
+    store = await launch()
+    expect((await store.loadData()).chats).toEqual([full, noteChat])
+  })
+
+  it('updates a chat in place without losing its messages', async () => {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'chat', chat: chatRecord('a') },
+      { type: 'chat-append', chatId: 'a', turns: [turn('Q')] }
+    ])
+    await store.applyOps([{ type: 'chat', chat: chatRecord('a', { title: 'Renamed' }) }])
+    const [c] = (await store.loadData()).chats
+    expect(c.title).toBe('Renamed')
+    expect(c.messages.map((t) => t.content)).toEqual(['Q'])
+  })
+
+  it('replaces all the messages of one chat on request', async () => {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'chat', chat: chatRecord('a') },
+      { type: 'chat-append', chatId: 'a', turns: [turn('Q'), turn('half', { role: 'assistant', status: 'cancelled' })] },
+      { type: 'chat', chat: chatRecord('b') },
+      { type: 'chat-append', chatId: 'b', turns: [turn('other')] }
+    ])
+    const retried = [turn('Q'), turn('full', { role: 'assistant', status: 'completed' })]
+    await store.applyOps([{ type: 'chat-replace', chatId: 'a', turns: retried }])
+    await store.applyOps([{ type: 'chat-append', chatId: 'a', turns: [turn('next')] }])
+
+    const chats = (await store.loadData()).chats
+    expect(chats.find((c) => c.id === 'a')!.messages).toEqual([...retried, turn('next')])
+    expect(chats.find((c) => c.id === 'b')!.messages).toEqual([turn('other')])
+  })
+
+  it('deletes a chat with its messages and their search index', async () => {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'chat', chat: chatRecord('a') },
+      { type: 'chat-append', chatId: 'a', turns: [turn('budget numbers')] },
+      { type: 'chat', chat: chatRecord('b') }
+    ])
+    await store.applyOps([{ type: 'chat-delete', id: 'a' }])
+    expect((await store.loadData()).chats.map((c) => c.id)).toEqual(['b'])
+
+    const d = peek()
+    expect((d.prepare('SELECT count(*) AS n FROM chat_messages').get() as { n: number }).n).toBe(0)
+    expect((d.prepare("SELECT count(*) AS n FROM chat_messages_fts WHERE chat_messages_fts MATCH 'budget'").get() as { n: number }).n).toBe(0)
+    d.close()
+  })
+
+  it('keeps a chat when the note it was started in is deleted', async () => {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'note', note: record('n1') },
+      { type: 'chat', chat: chatRecord('a', { scope: 'note', noteId: 'n1' }) },
+      { type: 'chat-append', chatId: 'a', turns: [turn('Q')] }
+    ])
+    await store.applyOps([{ type: 'note-delete', id: 'n1' }])
+    const [c] = (await store.loadData()).chats
+    expect(c).toMatchObject({ id: 'a', noteId: 'n1' })
+    expect(c.messages).toHaveLength(1)
+  })
+
+  it('does not save messages for a chat that is not there', async () => {
+    const store = await launch()
+    await expect(store.applyOps([{ type: 'chat-append', chatId: 'missing', turns: [turn('lost')] }])).rejects.toThrow()
+    expect((await store.loadData()).chats).toEqual([])
+  })
+})
+
+describe('searchChats', () => {
+  async function seeded() {
+    const store = await launch()
+    await store.applyOps([
+      { type: 'chat', chat: chatRecord('old', { updatedAt: '2026-01-01T10:00:00.000Z' }) },
+      { type: 'chat-append', chatId: 'old', turns: [turn('What is the roadmap?'), turn('The roadmap is set.', { role: 'assistant' })] },
+      { type: 'chat', chat: chatRecord('new', { updatedAt: '2026-01-02T10:00:00.000Z' }) },
+      { type: 'chat-append', chatId: 'new', turns: [turn('Обсудили бюджет и roadmap')] },
+      { type: 'chat', chat: chatRecord('other', { title: 'roadmap in the title only' }) },
+      { type: 'chat-append', chatId: 'other', turns: [turn('Lunch')] }
+    ])
+    return store
+  }
+
+  it('finds chats by the words of their messages, latest first, each chat once', async () => {
+    const store = await seeded()
+    expect(await store.searchChats('roadmap')).toEqual(['new', 'old'])
+    expect(await store.searchChats('БЮДЖЕТ')).toEqual(['new'])
+    expect(await store.searchChats('roadmap set')).toEqual(['old'])
+    expect(await store.searchChats('roadmap lunch')).toEqual([])
+  })
+
+  it('leaves titles and words too short to index to the window', async () => {
+    const store = await seeded()
+    expect(await store.searchChats('title only')).toEqual([])
+    expect(await store.searchChats('  is  ')).toEqual([])
+    await expect(store.searchChats('"unbalanced')).resolves.toEqual([])
+  })
+
+  it('forgets a deleted chat', async () => {
+    const store = await seeded()
+    await store.applyOps([{ type: 'chat-delete', id: 'new' }])
+    expect(await store.searchChats('roadmap')).toEqual(['old'])
   })
 })
 

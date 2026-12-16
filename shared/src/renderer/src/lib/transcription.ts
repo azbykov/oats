@@ -19,7 +19,6 @@ let activeLocal = false
 let whisperLoading = false
 let whisperSession: { noteId: string; offset: number } | null = null
 let audioCtx: AudioContext | null = null
-let meterFrame = 0
 let sessionStart = 0
 let baseOffset = 0
 let session: { id: string; noteId: string; offset: number; recorders: ChannelRecorder[]; failed: boolean } | null = null
@@ -218,23 +217,39 @@ function tapFor(stream: MediaStream) {
   return tap
 }
 
+const METER_RATE = 16_000
+/** One level reading per 60 ms of audio. */
+const METER_WINDOW = (METER_RATE * 60) / 1000
+
+/**
+ * The sound level for the bars. It is measured as the audio arrives, not on animation
+ * frames: those stop while the window is in the background, which is when the live
+ * indicator shows the level.
+ */
 function startMeter(streams: MediaStream[]) {
-  audioCtx = new AudioContext()
-  const analyser = audioCtx.createAnalyser()
-  analyser.fftSize = 512
-  for (const s of streams) audioCtx.createMediaStreamSource(s).connect(analyser)
-  const buf = new Uint8Array(analyser.fftSize)
-  let last = 0
-  const tick = (t: number) => {
-    meterFrame = requestAnimationFrame(tick)
-    if (t - last < 60) return
-    last = t
-    analyser.getByteTimeDomainData(buf)
-    let sum = 0
-    for (const v of buf) sum += ((v - 128) / 128) ** 2
-    useStore.getState().setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4))
-  }
-  meterFrame = requestAnimationFrame(tick)
+  const ctx = new AudioContext({ sampleRate: METER_RATE })
+  audioCtx = ctx
+  let sum = 0
+  let count = 0
+  ctx.audioWorklet
+    .addModule('./pcm-recorder.js')
+    .then(() => {
+      if (ctx.state === 'closed') return
+      const node = new AudioWorkletNode(ctx, 'pcm-recorder')
+      node.port.onmessage = (e: MessageEvent<Float32Array>) => {
+        for (const v of e.data) sum += v * v
+        count += e.data.length
+        if (count < METER_WINDOW) return
+        if (audioCtx === ctx) useStore.getState().setLevel(Math.min(1, Math.sqrt(sum / count) * 4))
+        sum = 0
+        count = 0
+      }
+      const mute = ctx.createGain()
+      mute.gain.value = 0
+      for (const s of streams) ctx.createMediaStreamSource(s).connect(node)
+      node.connect(mute).connect(ctx.destination)
+    })
+    .catch((err) => console.warn('Sound level meter unavailable', err))
 }
 
 async function systemAudio(): Promise<MediaStream | null> {
@@ -383,7 +398,6 @@ export function stopTranscription() {
   liveMic?.stop()
   liveMic = null
   window.oats.followCallMic(false)
-  cancelAnimationFrame(meterFrame)
   audioCtx?.close()
   audioCtx = null
   const { setRecording, setLevel, setPartial, recording } = useStore.getState()

@@ -1,4 +1,13 @@
 @import 'tailwindcss';
+/* The fonts ship with the app (OFL): Inter with its optical size axis, IBM Plex Serif for
+   headings and JetBrains Mono for times and keys. Granola draws Cyrillic with the same
+   three; its own Latin faces are licensed to Granola and are not ours to ship. */
+@import '@fontsource-variable/inter/opsz.css';
+@import '@fontsource/ibm-plex-serif/200.css';
+@import '@fontsource/ibm-plex-serif/300.css';
+@import '@fontsource/ibm-plex-serif/400.css';
+@import '@fontsource/ibm-plex-serif/300-italic.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 /* The classes are in the components next to this file, wherever the app that builds it lives. */
 @source './';
 
@@ -50,7 +59,31 @@
 
   --font-sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'IBM Plex Serif', ui-serif, Georgia, Cambria, 'Times New Roman', serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Inter at optical size 28 reads lighter, so each weight sits 40 above its name, as in
+     Granola: book 440, medium 540, semibold 590. Headings in Plex Serif are light (300). */
+  --font-weight-normal: 440;
+  --font-weight-medium: 540;
+  --font-weight-semibold: 590;
+
+  /* Granola's type scale; the sizes the screens use, with their line heights. */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 16px;
+  --text-base: 14px;
+  --text-base--line-height: 18px;
+  --text-lg: 16px;
+  --text-lg--line-height: 20px;
+  --text-headline: 18px;
+  --text-headline--line-height: 24px;
+  --text-h3: 24px;
+  --text-h3--line-height: 28px;
+  --text-h2: 28px;
+  --text-h2--line-height: 32px;
+  --text-h1: 36px;
+  --text-h1--line-height: 40px;
 }
 
 :root {
@@ -71,6 +104,10 @@
   --fill-primary: #292929;
   --fill-input: #ffffff;
   --hairline: #47432a26;
+  /* The marker behind facts that must not be missed (dates, sums, promises). */
+  --fill-mark: #d1e04373;
+  --logo-ground: #313225;
+  --logo-grain: #d1e043;
   color-scheme: light;
 }
 
@@ -92,6 +129,7 @@
   --fill-primary: #eaebe5;
   --fill-input: #363635;
   --hairline: #ffffff1f;
+  --fill-mark: #d1e04340;
   color-scheme: dark;
 }
 
@@ -106,7 +144,10 @@ body {
   background: var(--surface-window);
   color: var(--ink-primary);
   font-family: var(--font-sans);
+  font-variation-settings: 'opsz' 28;
+  font-weight: var(--font-weight-normal);
   font-size: 14px;
+  letter-spacing: 0.01em;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
@@ -161,8 +202,8 @@ select:disabled {
 
 /* ---------- Editor (TipTap / ProseMirror) ---------- */
 .prose-oats {
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 26px;
   color: var(--ink-primary);
   outline: none;
   user-select: text;
@@ -271,6 +312,106 @@ select:disabled {
   color: var(--ink-strong);
 }
 
+/* The chat over a note, a folder or the home page, opening as Granola's floating chat does
+   (their floating-chat-panel): a card fades in behind the question field and grows a touch
+   (0.98 → 1), and the chat above the field rises from nothing to its height on a soft spring
+   (Granola: 0.2s, bounce 0.2). Closing folds it back with no bounce. ChatPanel.tsx, ChatDock. */
+:root {
+  /* A spring with Granola's bounce 0.2 (damping 0.8): about 1.5% past the end, then back. */
+  --ease-chat-spring: linear(
+    0, 0.022, 0.079, 0.158, 0.249, 0.344, 0.438, 0.527, 0.61, 0.684, 0.749, 0.805, 0.852, 0.891, 0.923,
+    0.949, 0.969, 0.984, 0.996, 1.004, 1.009, 1.013, 1.014, 1.015, 1.015, 1.014, 1.013, 1.012, 1.01, 1.009,
+    1.008, 1.006, 1.005, 1.004, 1.003, 1.002, 1.002, 1.001, 1.001, 1.001, 1
+  );
+}
+.chat-float-card,
+.chat-float-body {
+  transform-origin: bottom;
+  opacity: 0;
+  transform: scale(0.98);
+  transition:
+    opacity 0.2s ease-out,
+    transform 0.2s ease-out,
+    height 0.2s ease-out;
+}
+.chat-float[data-open='true'] .chat-float-card,
+.chat-float[data-open='true'] .chat-float-body {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.15s ease-out,
+    transform 0.4s var(--ease-chat-spring),
+    height 0.4s var(--ease-chat-spring);
+}
+.chat-float[data-resizing='true'] .chat-float-body {
+  transition: none;
+}
+/* Inside the open card the field needs no shadow of its own. */
+.chat-float[data-open='true'] .chat-pill {
+  box-shadow: none;
+}
+/* What sits left of the field (the transcribe pill) steps aside while the chat is open,
+   folding to nothing as Granola's does (0.2s, ease-out). */
+.chat-leading {
+  interpolate-size: allow-keywords;
+  width: auto;
+  transition:
+    width 0.2s ease-out,
+    opacity 0.2s ease-out,
+    margin 0.2s ease-out;
+}
+.chat-leading[data-hidden='true'] {
+  width: 0;
+  opacity: 0;
+  margin-right: -0.5rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-float-card,
+  .chat-float-body,
+  .chat-leading {
+    transition: none !important;
+  }
+}
+
+/* Find in a note (⌘F, lib/find.ts): rounded marks under the text, as in Granola. Every match in
+   the accent's soft mark, the current one in the accent itself with dark letters over it. Rye's
+   sage comes through the same variables. */
+.find-mark {
+  position: absolute;
+  border-radius: 5px;
+  background-color: var(--fill-mark);
+}
+.find-mark-current {
+  background-color: var(--color-oats-green-200);
+  box-shadow:
+    -1px 0 var(--color-oats-green-200),
+    1px 0 var(--color-oats-green-200);
+  /* Granola's search-highlight-beep: a ring flares 4px around it and closes in. */
+  animation: find-beep 0.2s ease-in-out;
+}
+::highlight(find-current) {
+  color: var(--color-oats-neutral-900);
+}
+@keyframes find-beep {
+  0% {
+    box-shadow:
+      1px 0 0 4px var(--color-oats-green-200),
+      -1px 0 0 4px var(--color-oats-green-200);
+  }
+  to {
+    box-shadow:
+      -1px 0 var(--color-oats-green-200),
+      1px 0 var(--color-oats-green-200);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .find-mark-current {
+    animation: none;
+  }
+}
+
 .markdown-chat p + p,
 .markdown-chat ul,
 .markdown-chat ol {
@@ -338,8 +479,100 @@ select:disabled {
   transform-origin: 32px 32px;
   transform: rotate(-32deg);
 }
+/* Oats's grain, drawn flat like the thinking grain: pen outline, green pencil, groove. */
+.oats-logo-line,
+.oats-logo-stem {
+  fill: none;
+  stroke: var(--color-ink-primary);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .oats-logo-groove {
-  stroke-dasharray: 34;
+  stroke-width: 3;
+  stroke-dasharray: 1 1.3;
+}
+.oats-logo-pencil {
+  fill: none;
+  stroke: var(--color-oats-green-400);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dark .oats-logo-pencil {
+  stroke: var(--color-oats-green-300);
+}
+/* Hovered, the grain sprouts, taking its time (about 2s): it stirs, the pen draws a stem up out of
+   its tip, a small leaf opens halfway up, then the two top leaves spring open one after the other,
+   and the seedling sways for as long as the pointer stays. Let go, the leaves fold first and the
+   stem goes after them. */
+.oats-logo-stem {
+  stroke-width: 2.8;
+  stroke-dasharray: 1 1.3;
+  stroke-dashoffset: 1.05;
+  transition: stroke-dashoffset 300ms ease-in 120ms;
+}
+.oats-logo-leaf {
+  fill: var(--color-oats-green-200);
+  stroke: var(--color-ink-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  transform-box: view-box;
+  transform-origin: 0 0;
+  transform: scale(0);
+  transition: transform 180ms ease-in;
+}
+.dark .oats-logo-leaf {
+  fill: var(--color-oats-green-300);
+}
+.oats-logo-sprout {
+  transform-box: view-box;
+  transform-origin: 22.2px 16.3px;
+}
+.oats-logo:hover .oats-logo-stem {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 900ms cubic-bezier(0.45, 0, 0.25, 1) 350ms;
+}
+.oats-logo:hover .oats-logo-leaf {
+  transform: none;
+  transition: transform 650ms cubic-bezier(0.34, 1.6, 0.6, 1);
+}
+.oats-logo:hover .oats-logo-leaf-low {
+  transition-delay: 800ms;
+}
+.oats-logo:hover .oats-logo-leaf-left {
+  transition-delay: 1150ms;
+}
+.oats-logo:hover .oats-logo-leaf-right {
+  transition-delay: 1400ms;
+}
+.oats-logo:hover .oats-logo-sprout {
+  animation: oats-logo-sprout-sway 2.8s ease-in-out 2s infinite;
+}
+/* The grain stirs before the stem comes out; only at rest, so it never cuts into a drop or spin. */
+.oats-logo:not([data-motion]):hover .oats-logo-grain {
+  animation: oats-logo-stir 650ms ease-in-out;
+}
+@keyframes oats-logo-stir {
+  0%,
+  100% {
+    transform: rotate(-32deg);
+  }
+  30% {
+    transform: rotate(-27deg) scale(1.05);
+  }
+  60% {
+    transform: rotate(-35deg) scale(1.02);
+  }
+}
+@keyframes oats-logo-sprout-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
 }
 .oats-logo[data-motion='drop'] .oats-logo-grain {
   animation: oats-logo-drop 900ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
@@ -368,7 +601,7 @@ select:disabled {
 }
 @keyframes oats-logo-draw {
   from {
-    stroke-dashoffset: 34;
+    stroke-dashoffset: 1.1;
   }
   to {
     stroke-dashoffset: 0;
@@ -416,6 +649,7 @@ select:disabled {
 @media (prefers-reduced-motion: reduce) {
   .oats-logo * {
     animation: none !important;
+    transition: none !important;
   }
   /* Still a loading cue, just without movement. */
   .grain-spinner-chase {
@@ -426,6 +660,111 @@ select:disabled {
 @keyframes grain-spinner-fade {
   50% {
     opacity: 0.35;
+  }
+}
+
+/* The grain while the assistant thinks (Logo.tsx, GrainThinking), drawn flat by hand: the pen
+   goes round the oval, a green pencil fills it with even strokes, the pen adds the groove, then
+   it fades and starts over (3.4s). Hidden is a little past either end of each line, so the round
+   caps leave no dot behind. */
+.grain-thinking-all {
+  animation: grain-thinking-fade 3.4s infinite;
+}
+.grain-thinking-line,
+.grain-thinking-groove {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1.3;
+}
+.grain-thinking-line {
+  stroke-width: 1.9;
+  stroke-dashoffset: 1.05;
+  animation: grain-thinking-line 3.4s infinite;
+}
+.grain-thinking-groove {
+  stroke-width: 2.6;
+  stroke-dashoffset: 1.1;
+  animation: grain-thinking-groove 3.4s infinite;
+}
+.grain-thinking-fill {
+  fill: none;
+  stroke: var(--color-oats-green-400);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+  stroke-dasharray: 1 1.2;
+  stroke-dashoffset: 1.05;
+  animation: grain-thinking-pencil 3.4s infinite;
+}
+.dark .grain-thinking-fill {
+  stroke: var(--color-oats-green-300);
+}
+@keyframes grain-thinking-line {
+  0%,
+  2% {
+    stroke-dashoffset: 1.05;
+    animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1);
+  }
+  30%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes grain-thinking-pencil {
+  0%,
+  22% {
+    stroke-dashoffset: 1.05;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+  58%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes grain-thinking-groove {
+  0%,
+  54% {
+    stroke-dashoffset: 1.1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  66%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes grain-thinking-fade {
+  0%,
+  84% {
+    opacity: 1;
+  }
+  97%,
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still a cue, without the drawing: the whole grain, fading gently. */
+  .grain-thinking-all {
+    animation: grain-spinner-fade 1.6s ease-in-out infinite;
+  }
+  .grain-thinking-line,
+  .grain-thinking-groove,
+  .grain-thinking-fill {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+/* The word beside it changes now and then (lib/thinking.ts); each one fades in. */
+.thinking-word {
+  animation: thinking-word 0.3s ease-out;
+}
+@keyframes thinking-word {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
   }
 }
 
@@ -451,10 +790,21 @@ select:disabled {
   animation: shimmer 1.8s linear infinite;
 }
 
-/* Floating "meeting detected" window: transparent around the card. */
+/* Floating windows (meeting card, live indicator): transparent around what they draw. */
 html.pill,
 html.pill body {
   background: transparent;
+}
+
+@keyframes indicator-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes pill-in {

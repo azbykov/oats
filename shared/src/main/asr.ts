@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron'
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ASR_MODELS, DEFAULT_MODEL, GGML_DIR } from '../common/asr-models'
 import type { AsrEvent, WhisperModel } from '../common/types'
@@ -99,18 +100,33 @@ export function prepareModel(id: string) {
 // ---- prewarm ----
 
 // CoreML compiles a WhisperKit model for the Neural Engine on first load and caches
-// the result, but a new oats-audio build (an update, another copy of the app, a dev
-// rebuild) misses that cache. Compiling large-v3 takes many minutes, so it is done
-// at launch instead of when the next meeting starts.
+// the result in ~/Library/Caches/oats-audio, one folder per macOS build. A new
+// oats-audio build or a macOS update misses that cache, and compiling large-v3 takes
+// many minutes, so it is done at launch instead of when the next meeting starts.
+// With the cache in place the same prewarm takes a few seconds.
 
 const warmFile = () => join(app.getPath('userData'), 'asr-warm.json')
 let warming: Promise<void> | null = null
 
-/** Identifies the helper build and model the compiled cache was made for. */
+/** The macOS build, e.g. 26A434, which changes with every update, unlike the version. */
+function osBuild() {
+  try {
+    return execFileSync('/usr/sbin/sysctl', ['-n', 'kern.osversion'], { encoding: 'utf8' }).trim()
+  } catch {
+    return process.getSystemVersion()
+  }
+}
+
+/**
+ * Identifies the helper build, macOS build and model the compiled cache was made for.
+ * The helper counts by its contents, not its path, so `npm run dev` and a packaged
+ * copy of the same binary don't redo each other's prewarm.
+ */
 function warmKey(model: string) {
   const helper = audioHelper()
   if (!helper) return null
-  return `${helper.command}|${statSync(helper.command).mtimeMs}|${model}`
+  const build = createHash('sha256').update(readFileSync(helper.command)).digest('hex')
+  return `${build}|${osBuild()}|${model}`
 }
 
 export function prewarmModel(preferred: string) {

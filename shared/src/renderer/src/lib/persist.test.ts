@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../../../common/defaults'
-import type { AppData, Note, Panel, TranscriptSegment } from '../../../common/types'
+import type { AppData, Chat, ChatTurn, Note, Panel, TranscriptSegment } from '../../../common/types'
 import { changes } from './persist'
 
 const seg = (id: string, start = 0): TranscriptSegment => ({ id, speaker: 'me', text: id, start, end: start + 1000 })
@@ -28,9 +28,27 @@ const panel = (id: string): Panel => ({
   createdAt: '2026-01-01T10:00:00.000Z'
 })
 
+const turn = (content: string, role: ChatTurn['role'] = 'user'): ChatTurn => ({
+  role,
+  content,
+  createdAt: '2026-01-01T10:00:00.000Z'
+})
+
+const chat = (id: string, patch: Partial<Chat> = {}): Chat => ({
+  id,
+  title: id,
+  scope: 'all',
+  messages: [],
+  refs: {},
+  createdAt: '2026-01-01T10:00:00.000Z',
+  updatedAt: '2026-01-01T10:00:00.000Z',
+  ...patch
+})
+
 const data = (patch: Partial<AppData> = {}): AppData => ({
   notes: [],
   folders: [],
+  chats: [],
   templates: [],
   recipes: [],
   settings: DEFAULT_SETTINGS,
@@ -160,5 +178,68 @@ describe('changes', () => {
       settings: { ...DEFAULT_SETTINGS }
     })
     expect(changes(prev, next).map((o) => o.type)).toEqual(['folders', 'templates', 'recipes', 'settings'])
+  })
+})
+
+/** The next AppData after replacing one chat, the way the store updates it. */
+const withChat = (prev: AppData, next: Chat): AppData => ({
+  ...prev,
+  chats: prev.chats.map((c) => (c.id === next.id ? next : c))
+})
+
+describe('changes to chats', () => {
+  it('saves a new chat with its first question, record first', () => {
+    const prev = data()
+    const c = chat('c', { messages: [turn('What did we decide?')] })
+    const ops = changes(prev, { ...prev, chats: [c] })
+    expect(ops).toEqual([
+      { type: 'chat', chat: { id: 'c', title: 'c', scope: 'all', refs: {}, createdAt: c.createdAt, updatedAt: c.updatedAt } },
+      { type: 'chat-append', chatId: 'c', turns: c.messages }
+    ])
+  })
+
+  it('sends only the messages added at the end, with the record when its fields changed', () => {
+    const q = turn('Q')
+    const c = chat('c', { messages: [q] })
+    const prev = data({ chats: [c] })
+    const a = { ...turn('A', 'assistant'), status: 'completed' as const }
+    const next = { ...c, messages: [q, a], updatedAt: '2026-01-01T10:01:00.000Z' }
+    expect(changes(prev, withChat(prev, next))).toEqual([
+      { type: 'chat', chat: expect.objectContaining({ id: 'c', updatedAt: next.updatedAt }) },
+      { type: 'chat-append', chatId: 'c', turns: [a] }
+    ])
+  })
+
+  it('does not resend the record when only messages were added', () => {
+    const c = chat('c')
+    const prev = data({ chats: [c] })
+    const next = { ...c, messages: [turn('Q')] }
+    expect(changes(prev, withChat(prev, next)).map((o) => o.type)).toEqual(['chat-append'])
+  })
+
+  it('replaces all the messages when an earlier one changed, as Retry does', () => {
+    const q = turn('Q')
+    const c = chat('c', { messages: [q, { ...turn('half', 'assistant'), status: 'cancelled' }] })
+    const prev = data({ chats: [c] })
+    const retried = { ...c, messages: [q, { ...turn('full', 'assistant'), status: 'completed' as const }] }
+    expect(changes(prev, withChat(prev, retried))).toEqual([
+      { type: 'chat-replace', chatId: 'c', turns: retried.messages }
+    ])
+  })
+
+  it('saves the record alone when the chat was renamed or its refs changed', () => {
+    const c = chat('c', { messages: [turn('Q')] })
+    const prev = data({ chats: [c] })
+    expect(changes(prev, withChat(prev, { ...c, title: 'Pricing' })).map((o) => o.type)).toEqual(['chat'])
+    expect(changes(prev, withChat(prev, { ...c, refs: { n1: 'm1' } })).map((o) => o.type)).toEqual(['chat'])
+    expect(changes(prev, withChat(prev, { ...c, model: 'claude-opus-5-5' })).map((o) => o.type)).toEqual(['chat'])
+  })
+
+  it('deletes chats that are gone and saves nothing for a reorder', () => {
+    const a = chat('a')
+    const b = chat('b')
+    const prev = data({ chats: [a, b] })
+    expect(changes(prev, { ...prev, chats: [b] })).toEqual([{ type: 'chat-delete', id: 'a' }])
+    expect(changes(prev, { ...prev, chats: [b, a] })).toEqual([])
   })
 })
