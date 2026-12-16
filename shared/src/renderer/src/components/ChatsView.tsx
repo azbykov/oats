@@ -1,4 +1,4 @@
-import { ChevronLeft, Copy, FileText, Folder, MessageSquare, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react'
+import { ChevronLeft, Copy, FileText, Folder, MessageSquare, MoreHorizontal, Pencil, SquareSlash, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Chat, ChatScope, Recipe } from '../../../common/types'
 import { chatMarkdown, chatSource, chatsFor, lastAnswerLine, sendChat } from '../lib/chat'
@@ -166,9 +166,9 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
     <div className="relative flex h-full flex-col">
       <div className="drag h-[52px] shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto pb-32">
-        <div className="mx-auto w-full max-w-2xl px-6">
-          <div className="mb-3 flex items-center gap-3 px-1">
-            <h2 className="text-[20px] font-semibold tracking-tight text-ink-strong">Chats</h2>
+        <div className="mx-auto w-full max-w-[760px] px-6 pt-3">
+          <div className="mb-5 flex items-center gap-3">
+            <h1 className="font-display text-h1 font-light tracking-[-0.01em] text-ink-strong">Chats</h1>
             {filter && (
               <Chip onClick={() => navigate({ view: 'chats' }, { replace: true })}>
                 {filter}
@@ -184,7 +184,7 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
             <div className="flex flex-col gap-4">
               {groupByDay(shown, (c) => c.updatedAt).map((g) => (
                 <section key={g.label}>
-                  <h3 className="sticky top-0 z-10 bg-surface px-3 pt-1 pb-1.5 text-[12px] font-medium text-ink-tertiary">
+                  <h3 className="sticky top-0 z-10 bg-surface px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-ink-secondary uppercase">
                     {g.label}
                   </h3>
                   {g.items.map((c) => (
@@ -197,8 +197,56 @@ export function ChatsView({ noteId, folderId }: { noteId?: string; folderId?: st
         </div>
       </div>
       <ChatBar>
-        <ChatInput placeholder="Ask anything" onSend={(text, recipe) => askAll(text, recipe, false)} />
+        <ChatInput placeholder="Ask anything" suggestions={1} onSend={(text, recipe) => askAll(text, recipe, false)} />
       </ChatBar>
+    </div>
+  )
+}
+
+/**
+ * A new chat before its first question: a greeting in light serif with a grey second line
+ * (Juro's "Hello."), then the latest chats to go back to and recipes to start from (Granola).
+ */
+function ChatStart({ onSend }: { onSend: (text: string, recipe?: Recipe) => boolean }) {
+  const name = useStore((s) => s.accounts[0]?.name.split(/\s+/)[0])
+  const chats = useStore((s) => s.data!.chats)
+  const recipes = useStore((s) => s.data!.recipes)
+  const navigate = useStore((s) => s.navigate)
+  const recent = [...chats].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
+  const chip =
+    'inline-flex h-9 max-w-72 cursor-default items-center gap-2 rounded-full border border-hairline bg-surface-elevated px-3.5 text-base text-ink-primary hover:bg-fill-soft'
+  return (
+    <div className="flex flex-col gap-10 pt-[12vh] pb-8">
+      <h1 className="font-display text-[44px] leading-[52px] font-extralight tracking-[-0.01em] text-ink-strong">
+        {name ? `Hi ${name}, ask anything.` : 'Ask anything.'}
+        <span className="block text-ink-tertiary">Every meeting is on this computer.</span>
+      </h1>
+      {recent.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <h2 className="text-[11px] font-semibold tracking-[0.12em] text-ink-secondary uppercase">Recents</h2>
+          <div className="flex flex-wrap gap-2">
+            {recent.map((c) => (
+              <button key={c.id} type="button" className={chip} onClick={() => navigate({ view: 'chat', id: c.id })}>
+                <MessageSquare size={14} className="shrink-0 text-ink-secondary" />
+                <span className="truncate">{c.title}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {recipes.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <h2 className="text-[11px] font-semibold tracking-[0.12em] text-ink-secondary uppercase">Recipes</h2>
+          <div className="flex flex-wrap gap-2">
+            {recipes.slice(0, 4).map((r) => (
+              <button key={r.id} type="button" title={`/${r.slug}`} className={chip} onClick={() => onSend(r.prompt, r)}>
+                <SquareSlash size={14} className="shrink-0 text-ink-secondary" />
+                <span className="truncate">{r.title}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
@@ -279,20 +327,21 @@ export function ChatView({ id }: { id?: string }) {
         )}
       </header>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-40">
-        <div className="mx-auto w-full max-w-2xl px-6 pt-2">
-          <div className="mb-6">
+        <div className="mx-auto w-full max-w-[760px] px-6 pt-2">
+          {!chat && <ChatStart onSend={send} />}
+          <div className={chat ? 'mb-6' : 'hidden'}>
             {chat && editing ? (
               <div className="flex">
                 <ChatTitle
                   chat={chat}
                   setEditing={setEditing}
-                  className="font-display text-[28px] tracking-tight text-ink-strong"
+                  className="font-display text-h1 font-light tracking-[-0.01em] text-ink-strong"
                 />
               </div>
             ) : (
               <h1
                 onDoubleClick={() => chat && setEditing(true)}
-                className="font-display text-[28px] tracking-tight text-ink-strong select-text"
+                className="font-display text-h1 font-light tracking-[-0.01em] text-ink-strong select-text"
               >
                 {chat?.title ?? 'New chat'}
               </h1>
@@ -305,11 +354,7 @@ export function ChatView({ id }: { id?: string }) {
               {source?.name ?? 'All meetings'}
             </Chip>
           </div>
-          {chat ? (
-            <ChatFeed chat={chat} scroller={scrollRef} />
-          ) : (
-            <p className="py-8 text-center text-[13px] text-ink-tertiary">Ask anything about your meetings.</p>
-          )}
+          {chat && <ChatFeed chat={chat} scroller={scrollRef} />}
         </div>
       </div>
       <ChatBar>

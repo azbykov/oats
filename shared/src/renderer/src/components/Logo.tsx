@@ -8,7 +8,8 @@ let dropped = false
 /**
  * The oat grain (assets/logo.svg) with motion: it drops in on launch, spins while `busy`
  * and wiggles when hovered. Each motion finishes at rest, so switching never jumps.
- * Animations live in styles.css (.oats-logo).
+ * Animations live in styles.css (.oats-logo); its colours are --logo-ground and --logo-grain there,
+ * which an app's own theme may change.
  */
 export function Logo({ busy = false, className = '' }: { busy?: boolean; className?: string }) {
   const [motion, setMotion] = useState<Motion>(() => (dropped ? null : 'drop'))
@@ -41,13 +42,13 @@ export function Logo({ busy = false, className = '' }: { busy?: boolean; classNa
       onMouseEnter={() => setMotion((m) => m ?? 'sway')}
       aria-hidden
     >
-      <rect width="64" height="64" rx="16" fill="#313225" />
+      <rect width="64" height="64" rx="16" style={{ fill: 'var(--logo-ground)' }} />
       <g className="oats-logo-grain">
-        <ellipse cx="32" cy="32" rx="11" ry="21" fill="#d1e043" />
+        <ellipse cx="32" cy="32" rx="11" ry="21" style={{ fill: 'var(--logo-grain)' }} />
         <path
           className="oats-logo-groove"
           d="M32 15v34"
-          stroke="#313225"
+          style={{ stroke: 'var(--logo-ground)' }}
           strokeWidth="2.6"
           strokeLinecap="round"
           opacity=".55"

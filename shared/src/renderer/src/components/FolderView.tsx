@@ -62,7 +62,7 @@ export function FolderView({ id }: { id: string }) {
             <input
               value={folder.name}
               onChange={(e) => renameFolder(id, e.target.value)}
-              className="min-w-0 flex-1 bg-transparent font-display text-[28px] tracking-tight text-ink-strong outline-none"
+              className="min-w-0 flex-1 bg-transparent font-display text-h1 font-light tracking-[-0.01em] text-ink-strong outline-none"
             />
           </div>
           <NoteList notes={inFolder} empty="No notes in this folder yet. Add one from a note’s “Add to folder” menu." />

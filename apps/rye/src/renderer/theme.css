@@ -1,0 +1,36 @@
+/* Rye's colours over the shared "oats" palette (shared/src/renderer/src/styles.css).
+   Rye keeps Oats's paper and inks but not its lime: next to a therapy session the bright
+   accent was irritating, so every green of the palette becomes a step of sage, and the
+   screens stay on the light sheet (no black blocks, the session included). Loaded after
+   the shared styles, so the same selectors win; :root.dark keeps the dark theme apart. */
+:root {
+  --color-oats-green-50: #eef1e9;
+  --color-oats-green-100: #dfe5d7;
+  --color-oats-green-200: #a8b89a;
+  --color-oats-green-300: #8fa27f;
+  --color-oats-green-400: #6d7f5e;
+  --color-oats-green-500: #55654a;
+  --color-oats-green-600: #3e4a35;
+  --color-oats-green-700: #2f372a;
+  --color-oats-grass: #7f9a6a;
+  --logo-ground: #eef1e9;
+  --logo-grain: #55654a;
+}
+
+:root:not(.dark) {
+  --ink-accent: #55654a;
+  --fill-accent: #55654a;
+  --fill-accent-hover: #485640;
+  --fill-accent-soft: #a8b89a40;
+  --fill-mark: #a8b89a59;
+}
+
+:root.dark {
+  --ink-accent: #b8c6ab;
+  --fill-accent: #6d7f5e;
+  --fill-accent-hover: #7f9170;
+  --fill-accent-soft: #a8b89a33;
+  --fill-mark: #a8b89a40;
+  --logo-ground: #2f372a;
+  --logo-grain: #a8b89a;
+}

@@ -1,4 +1,13 @@
 @import 'tailwindcss';
+/* The fonts ship with the app (OFL): Inter with its optical size axis, IBM Plex Serif for
+   headings and JetBrains Mono for times and keys. Granola draws Cyrillic with the same
+   three; its own Latin faces are licensed to Granola and are not ours to ship. */
+@import '@fontsource-variable/inter/opsz.css';
+@import '@fontsource/ibm-plex-serif/200.css';
+@import '@fontsource/ibm-plex-serif/300.css';
+@import '@fontsource/ibm-plex-serif/400.css';
+@import '@fontsource/ibm-plex-serif/300-italic.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 /* The classes are in the components next to this file, wherever the app that builds it lives. */
 @source './';
 
@@ -50,7 +59,31 @@
 
   --font-sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'IBM Plex Serif', ui-serif, Georgia, Cambria, 'Times New Roman', serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Inter at optical size 28 reads lighter, so each weight sits 40 above its name, as in
+     Granola: book 440, medium 540, semibold 590. Headings in Plex Serif are light (300). */
+  --font-weight-normal: 440;
+  --font-weight-medium: 540;
+  --font-weight-semibold: 590;
+
+  /* Granola's type scale; the sizes the screens use, with their line heights. */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 16px;
+  --text-base: 14px;
+  --text-base--line-height: 18px;
+  --text-lg: 16px;
+  --text-lg--line-height: 20px;
+  --text-headline: 18px;
+  --text-headline--line-height: 24px;
+  --text-h3: 24px;
+  --text-h3--line-height: 28px;
+  --text-h2: 28px;
+  --text-h2--line-height: 32px;
+  --text-h1: 36px;
+  --text-h1--line-height: 40px;
 }
 
 :root {
@@ -71,6 +104,10 @@
   --fill-primary: #292929;
   --fill-input: #ffffff;
   --hairline: #47432a26;
+  /* The marker behind facts that must not be missed (dates, sums, promises). */
+  --fill-mark: #d1e04373;
+  --logo-ground: #313225;
+  --logo-grain: #d1e043;
   color-scheme: light;
 }
 
@@ -92,6 +129,7 @@
   --fill-primary: #eaebe5;
   --fill-input: #363635;
   --hairline: #ffffff1f;
+  --fill-mark: #d1e04340;
   color-scheme: dark;
 }
 
@@ -106,7 +144,10 @@ body {
   background: var(--surface-window);
   color: var(--ink-primary);
   font-family: var(--font-sans);
+  font-variation-settings: 'opsz' 28;
+  font-weight: var(--font-weight-normal);
   font-size: 14px;
+  letter-spacing: 0.01em;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
@@ -161,8 +202,8 @@ select:disabled {
 
 /* ---------- Editor (TipTap / ProseMirror) ---------- */
 .prose-oats {
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 26px;
   color: var(--ink-primary);
   outline: none;
   user-select: text;

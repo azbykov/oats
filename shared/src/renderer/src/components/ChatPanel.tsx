@@ -1,4 +1,4 @@
-import { ArrowUp, FileText, Maximize2, MessageSquare, RotateCcw, Square, Sparkles, X } from 'lucide-react'
+import { ArrowUp, FileText, Maximize2, MessageSquare, RotateCcw, Square, SquareSlash, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { Chat, ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
 import { chatsHere, historyFor, retryChat, sendChat, unanswered } from '../lib/chat'
@@ -91,7 +91,7 @@ export function ChatFeed({
         m.role === 'user' ? (
           <div key={i} className="flex flex-col items-end gap-1">
             {m.recipe && <span className="text-[11px] text-ink-tertiary">/{m.recipe}</span>}
-            <div className="max-w-[80%] rounded-2xl rounded-br-md bg-fill-soft px-3.5 py-2 text-[14px] whitespace-pre-wrap text-ink-primary">
+            <div className="max-w-[80%] rounded-[18px] rounded-br-md bg-oats-neutral-150 px-4 py-2.5 text-lg leading-6 whitespace-pre-wrap text-ink-primary dark:bg-fill-soft">
               {m.content}
             </div>
           </div>
@@ -127,6 +127,7 @@ export function ChatInput({
   disabled,
   autoFocus,
   leading,
+  suggestions = 0,
   inputRef: givenRef,
   onSend,
   onFocus,
@@ -140,6 +141,8 @@ export function ChatInput({
   disabled?: boolean
   autoFocus?: boolean
   leading?: ReactNode
+  /** How many recipes to offer as chips inside the empty field (Granola's "List recent todos"). */
+  suggestions?: number
   inputRef?: RefObject<HTMLTextAreaElement | null>
   /** Returns whether the question went; the field is cleared only then. */
   onSend: (text: string, recipe?: Recipe) => boolean
@@ -174,7 +177,7 @@ export function ChatInput({
   }
 
   return (
-    <div className="pointer-events-auto relative flex w-full max-w-2xl items-end gap-2">
+    <div className="pointer-events-auto relative flex w-full max-w-[760px] items-end gap-2">
       {leading}
       <div className="relative min-w-0 flex-1">
         {matches.length > 0 && (
@@ -197,7 +200,7 @@ export function ChatInput({
           </div>
         )}
         <div
-          className={`flex min-h-12 items-end gap-2 rounded-[24px] border border-hairline bg-surface-elevated py-2 pr-2 pl-5 shadow-[0_2px_12px_rgba(0,0,0,0.06)] ${disabled ? 'opacity-60' : ''}`}
+          className={`flex min-h-[54px] items-end gap-1.5 rounded-[27px] border border-hairline bg-surface-elevated py-1.5 pr-1.5 pl-6 shadow-[0_8px_24px_-12px_rgba(41,41,41,0.15)] ${disabled ? 'opacity-60' : ''}`}
           onClick={() => inputRef.current?.focus()}
         >
           <textarea
@@ -238,10 +241,26 @@ export function ChatInput({
               }
               if (e.key === 'Escape') onEscape?.()
             }}
-            className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[22px] text-ink-primary caret-fill-accent outline-none placeholder:text-ink-tertiary"
+            className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-[9px] text-lg leading-[22px] text-ink-primary caret-fill-accent outline-none placeholder:text-ink-secondary"
           />
+          {!input && !answering && !disabled &&
+            recipes.slice(0, suggestions).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                title={`/${r.slug}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  send(r.prompt, r)
+                }}
+                className="hidden h-10 shrink-0 cursor-default items-center gap-1.5 rounded-full border border-hairline px-3.5 text-base whitespace-nowrap text-ink-primary hover:bg-fill-soft sm:inline-flex"
+              >
+                <SquareSlash size={15} className="text-ink-secondary" />
+                {r.title}
+              </button>
+            ))}
           {answering ? (
-            <IconButton label="Stop" className="rounded-full bg-fill-soft" onClick={answering.stop}>
+            <IconButton label="Stop" className="size-10! rounded-full bg-fill-soft" onClick={answering.stop}>
               <Square size={12} fill="currentColor" />
             </IconButton>
           ) : (
@@ -250,7 +269,7 @@ export function ChatInput({
               aria-label="Send"
               disabled={!input.trim() || disabled}
               onClick={() => send(input)}
-              className="flex size-8 cursor-default items-center justify-center rounded-full bg-fill-primary text-surface transition-opacity disabled:opacity-20"
+              className={`size-10 shrink-0 cursor-default items-center justify-center rounded-full bg-fill-primary text-surface transition-opacity disabled:opacity-20 ${input ? 'flex' : 'hidden'}`}
             >
               <ArrowUp size={16} />
             </button>
@@ -267,13 +286,16 @@ export function ChatDock({
   noteId,
   folderId,
   leading,
-  above
+  above,
+  suggestions = 1
 }: {
   scope: ChatScope
   noteId?: string
   folderId?: string
   leading?: ReactNode
   above?: ReactNode
+  /** Recipe chips in the empty field. */
+  suggestions?: number
 }) {
   const folderName = useStore((s) => s.data!.folders.find((f) => f.id === folderId)?.name)
   const allChats = useStore((s) => s.data!.chats)
@@ -308,9 +330,9 @@ export function ChatDock({
   return (
     <ChatBar>
       {open && chat && hasMessages && (
-        <div className="pointer-events-auto mb-3 flex max-h-[55vh] w-full max-w-2xl flex-col rounded-2xl border border-hairline bg-surface-elevated shadow-xl">
-          <div className="flex items-center justify-between border-b border-hairline px-4 py-2">
-            <span className="flex items-center gap-1.5 text-[12px] font-medium text-ink-tertiary">
+        <div className="pointer-events-auto mb-3 flex max-h-[60vh] w-full max-w-[760px] flex-col rounded-[20px] border border-hairline bg-surface-elevated shadow-[0_16px_40px_-20px_rgba(41,41,41,0.25)]">
+          <div className="flex items-center justify-between px-4 pt-2.5 pb-1">
+            <span className="flex items-center gap-1.5 text-sm text-ink-secondary">
               <Sparkles size={13} />{' '}
               {scope === 'note'
                 ? 'Chat about this meeting'
@@ -328,7 +350,7 @@ export function ChatDock({
               </IconButton>
               <button
                 type="button"
-                className="cursor-default rounded-md px-2 py-0.5 text-[12px] text-ink-tertiary hover:bg-fill-soft hover:text-ink-primary"
+                className="cursor-default rounded-full border border-hairline px-2.5 py-1 text-sm text-ink-primary hover:bg-fill-soft"
                 // The chat stays saved, and an answer still coming is finished and saved too.
                 onClick={() => {
                   setChatId(null)
@@ -342,7 +364,7 @@ export function ChatDock({
               </IconButton>
             </div>
           </div>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-5">
             <ChatFeed chat={chat} scroller={scrollRef} />
           </div>
           <TruncatedNote chat={chat} className="border-t border-hairline px-5 py-1.5" />
@@ -369,6 +391,7 @@ export function ChatDock({
         inputRef={inputRef}
         leading={leading}
         placeholder={hasMessages ? 'Ask a follow-up' : 'Ask anything'}
+        suggestions={hasMessages ? 0 : suggestions}
         answering={stream}
         onSend={send}
         onFocus={() => (hasMessages ? setOpen(true) : setRecentShown(true))}
@@ -394,7 +417,7 @@ function RecentChats({ chats, onPick, onAll }: { chats: Chat[]; onPick: (id: str
   return (
     <div
       onMouseDown={(e) => e.preventDefault()}
-      className="pointer-events-auto mb-3 w-full max-w-2xl rounded-2xl border border-hairline bg-surface-elevated p-1.5 shadow-xl"
+      className="pointer-events-auto mb-3 w-full max-w-[760px] rounded-[20px] border border-hairline bg-surface-elevated p-1.5 shadow-[0_16px_40px_-20px_rgba(41,41,41,0.25)]"
     >
       <div className="flex items-center justify-between px-2.5 pt-1 pb-1">
         <span className="text-[11px] font-medium tracking-wide text-ink-tertiary uppercase">Recent chats</span>
@@ -444,7 +467,7 @@ function Answer({ message: m, scope, byRef }: { message: Shown; scope: ChatScope
       )}
       {m.content ? (
         <div
-          className="markdown-chat text-[14px] leading-relaxed text-ink-primary"
+          className="markdown-chat text-lg leading-[26px] text-ink-primary"
           dangerouslySetInnerHTML={{ __html: answerHtml(m.content, byRef) }}
         />
       ) : (
@@ -490,7 +513,7 @@ function Sources({ notes }: { notes: Note[] }) {
           key={n.id}
           type="button"
           data-note-id={n.id}
-          className="inline-flex h-6 max-w-64 cursor-default items-center gap-1.5 rounded-md border border-hairline px-2 text-[12px] text-ink-secondary hover:bg-fill-soft hover:text-ink-primary"
+          className="inline-flex h-8 max-w-72 cursor-default items-center gap-2 rounded-xl border border-hairline bg-surface-elevated px-2.5 text-sm text-ink-primary hover:bg-fill-soft"
         >
           <FileText size={12} className="shrink-0" />
           <span className="truncate">{noteTitle(n)}</span>

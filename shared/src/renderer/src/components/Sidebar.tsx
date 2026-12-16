@@ -40,7 +40,7 @@ function NavItem({
     <button
       type="button"
       onClick={onClick}
-      className={`group flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors ${active ? 'bg-fill-soft-hover font-medium text-ink-strong' : 'text-ink-secondary hover:bg-fill-soft hover:text-ink-primary'}`}
+      className={`group flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-base transition-colors ${active ? 'bg-fill-soft-hover font-medium text-ink-strong' : 'text-ink-primary hover:bg-fill-soft'}`}
     >
       <span className="flex size-4 items-center justify-center">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -68,13 +68,13 @@ function ChatLink({
       type="button"
       onClick={onClick}
       title={chat.title}
-      className={`flex h-7 w-full cursor-default items-center gap-2 rounded-lg pr-2.5 pl-9 text-left text-[13px] transition-colors ${active ? 'bg-fill-soft-hover text-ink-strong' : `${faded ? 'text-ink-tertiary' : 'text-ink-secondary'} hover:bg-fill-soft hover:text-ink-primary`}`}
+      className={`flex h-[30px] w-full cursor-default items-center gap-2 rounded-lg pr-2.5 pl-9 text-left text-base transition-colors ${active ? 'bg-fill-soft-hover text-ink-strong' : `${faded ? 'text-ink-tertiary' : 'text-ink-secondary'} hover:bg-fill-soft hover:text-ink-primary`}`}
     >
       <span className="min-w-0 flex-1 truncate">{chat.title}</span>
       {answering ? (
         <GrainSpinner className="size-3 shrink-0 text-ink-tertiary" />
       ) : (
-        <span className="shrink-0 text-[11px] text-ink-tertiary tabular-nums">{shortAge(chat.updatedAt)}</span>
+        <span className="shrink-0 text-xs text-ink-tertiary tabular-nums">{shortAge(chat.updatedAt)}</span>
       )}
     </button>
   )
@@ -115,7 +115,7 @@ export function Sidebar() {
   return (
     <aside className="flex w-60 shrink-0 flex-col">
       <div className={`drag flex h-[52px] items-center justify-between px-3 ${isMac ? 'pl-[92px]' : ''}`}>
-        <div className="flex items-center gap-2 font-display text-[16px] font-semibold tracking-tight text-ink-strong">
+        <div className="flex items-center gap-2 text-base font-semibold text-ink-strong">
           {/* no-drag: a drag region swallows the hover that wiggles the logo. */}
           <Logo busy={enhancing} className="no-drag size-5" />
           {product.name}
@@ -179,7 +179,7 @@ export function Sidebar() {
       </div>
 
       <div className="mt-5 flex items-center justify-between px-4 pb-1">
-        <span className="text-[11px] font-medium tracking-wide text-ink-tertiary uppercase">Folders</span>
+        <span className="text-sm text-ink-secondary">Folders</span>
         <IconButton label="New folder" size="sm" onClick={() => setAdding(true)}>
           <FolderPlus size={14} />
         </IconButton>
@@ -193,7 +193,7 @@ export function Sidebar() {
             active={route.view === 'folder' && route.id === f.id}
             onClick={() => navigate({ view: 'folder', id: f.id })}
             trailing={
-              <span className="text-[11px] text-ink-tertiary">
+              <span className="text-xs text-ink-tertiary tabular-nums">
                 {notes.filter((n) => n.folderIds.includes(f.id)).length || ''}
               </span>
             }

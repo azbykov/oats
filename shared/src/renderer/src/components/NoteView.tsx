@@ -50,7 +50,7 @@ function TitleInput({ note }: { note: Note }) {
           ;(document.querySelector('.prose-oats') as HTMLElement | null)?.focus()
         }
       }}
-      className="field-sizing-content w-full resize-none bg-transparent font-display text-[30px] leading-tight tracking-tight text-ink-strong outline-none placeholder:text-ink-tertiary"
+      className="field-sizing-content w-full resize-none bg-transparent font-display text-h1 font-light tracking-[-0.01em] text-ink-strong outline-none placeholder:text-ink-tertiary"
     />
   )
 }
@@ -596,6 +596,7 @@ export function NoteView({ id }: { id: string }) {
       <ChatDock
         scope="note"
         noteId={note.id}
+        suggestions={1}
         leading={<TranscribePill note={note} onToggleTranscript={() => setShowTranscript((v) => !v)} />}
         above={
           showGenerate && (
