@@ -221,6 +221,9 @@ SmartScreen на Windows и про `xattr -dr com.apple.quarantine` на Mac.
     сразу после диаризации; строки транскрипта режутся по смене говорящего по таймкодам слов.
   - `transcribe` — пакетная расшифровка записанного WAV (восстановление после сбоя); `watch-mic` — какие приложения
     пишут с микрофона (Core Audio process objects, macOS 14.2+).
+- `native/spelt` — Spelt, голосовой ввод в строке меню (отдельное Swift-приложение, бывший SayMyName): удерживаешь
+  клавишу, говоришь, текст вставляется в активное поле. Модели — те же, что у `oats-audio`, в
+  `~/Library/Application Support/Oats/models`. Подробности — в `native/spelt/README.md`.
 - Захват звука (как в Notion): системный звук — Chromium-фича `MacCatapLoopbackAudioForScreenShare` (Core Audio Tap),
   аудио-only `getDisplayMedia` без захвата экрана; микрофон — сырой, с `echoCancellation: "all"`, который вычитает всё,
   что играет Mac, поэтому собеседники из динамиков не попадают в «Me».
