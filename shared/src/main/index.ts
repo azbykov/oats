@@ -21,6 +21,7 @@ import type {
   ChatRequest,
   DataOp,
   EnhanceRequest,
+  FolderRequest,
   MeetingApp,
   MeetingStart,
   NotionSaveRequest,
@@ -39,7 +40,7 @@ import {
   resetCalendarChoices,
   setCalendarEnabled
 } from './accounts'
-import { abort, chat, enhance, listOpenAIModels } from './ai'
+import { abort, chat, classify, enhance, listOpenAIModels } from './ai'
 import { cliStatus, listCodexModels, type CliKind } from './ai-cli'
 import * as asr from './asr'
 import { fetchCalendar } from './calendar'
@@ -347,6 +348,7 @@ function setupIpc() {
   ipcMain.handle('ai:chat', (e, id: string, req: ChatRequest) => {
     chat(id, data.settings, req, emitTo(e.sender, id))
   })
+  ipcMain.handle('ai:classify', (_e, req: FolderRequest) => classify(data.settings, req))
   ipcMain.on('ai:abort', (_e, id: string) => abort(id))
   ipcMain.handle('ai:openai-models', () => listOpenAIModels(data.settings.openaiApiKey).catch(() => []))
   ipcMain.handle('ai:cli-status', (_e, kind: CliKind) => cliStatus(kind))

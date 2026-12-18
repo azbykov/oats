@@ -15,6 +15,8 @@ import type {
   DictationPillView,
   DictationStatus,
   EnhanceRequest,
+  FolderRequest,
+  FolderVerdict,
   GigaAMStatus,
   IndicatorLayout,
   IndicatorState,
@@ -70,6 +72,8 @@ const api = {
   enhance: (id: string, req: EnhanceRequest) => ipcRenderer.invoke('ai:enhance', id, req),
   chat: (id: string, req: ChatRequest) => ipcRenderer.invoke('ai:chat', id, req),
   abortAi: (id: string) => ipcRenderer.send('ai:abort', id),
+  /** The model's folder for a meeting; null when this app doesn't ask it. */
+  classifyNote: (req: FolderRequest): Promise<FolderVerdict | null> => ipcRenderer.invoke('ai:classify', req),
   listOpenAIModels: (): Promise<string[]> => ipcRenderer.invoke('ai:openai-models'),
   cliStatus: (kind: 'claude' | 'codex'): Promise<CliStatus> => ipcRenderer.invoke('ai:cli-status', kind),
   listCodexModels: (): Promise<CliModel[]> => ipcRenderer.invoke('ai:codex-models'),

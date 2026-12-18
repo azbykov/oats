@@ -652,7 +652,15 @@ describe('folders, templates and recipes', () => {
       folderIds: ['f'],
       calendarEventId: 'uid-1:1767700000000',
       seriesId: 'uid-1',
-      dismissedFolderSuggestions: ['g']
+      dismissedFolderSuggestions: ['g'],
+      classification: {
+        at: '2026-12-18T10:00:00.000Z',
+        folderId: 'f',
+        meetingType: 'one_on_one' as const,
+        sensitive: true,
+        reason: 'Same team',
+        status: 'pending' as const
+      }
     }
     let store = await launch()
     await store.applyOps([
@@ -664,6 +672,7 @@ describe('folders, templates and recipes', () => {
     expect(data.folders).toEqual([folder])
     expect(data.notes[0].seriesId).toBe('uid-1')
     expect(data.notes[0].dismissedFolderSuggestions).toEqual(['g'])
+    expect(data.notes[0].classification).toEqual(note.classification)
 
     // A rule turned off: the column is emptied, not left with the old list.
     await store.applyOps([{ type: 'folders', folders: [{ ...folder, seriesRules: [] }] }])
@@ -681,6 +690,7 @@ describe('folders, templates and recipes', () => {
     const d = peek()
     d.exec(
       'ALTER TABLE notes DROP COLUMN series_id; ALTER TABLE notes DROP COLUMN dismissed_folders;' +
+        ' ALTER TABLE notes DROP COLUMN classification;' +
         ' ALTER TABLE folders DROP COLUMN series_rules; ALTER TABLE folders DROP COLUMN declined_series;'
     )
     d.close()

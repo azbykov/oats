@@ -1,6 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
-import type { AiStreamEvent, ChatMessage, ChatRequest, EnhanceRequest, Settings } from '../common/types'
+import { randomUUID } from 'node:crypto'
+import { parseVerdict } from '../common/classify'
+import type { AiStreamEvent, ChatMessage, ChatRequest, EnhanceRequest, FolderRequest, FolderVerdict, Settings } from '../common/types'
 import { runCli } from './ai-cli'
 import { product } from './product'
 
@@ -20,6 +22,19 @@ export async function enhance(id: string, settings: Settings, req: EnhanceReques
 export async function chat(id: string, settings: Settings, req: ChatRequest, emit: Emit) {
   const { system, messages } = product.prompts.chat(req, settings)
   await run(id, settings, system, messages, emit)
+}
+
+/** Which folder a meeting belongs in; null when the app doesn't ask (no `folders` prompt) or the reply can't be read. */
+export async function classify(settings: Settings, req: FolderRequest): Promise<FolderVerdict | null> {
+  if (!product.prompts.folders) return null
+  const { system, messages } = product.prompts.folders(req, settings)
+  const text = await new Promise<string>((resolve, reject) =>
+    run(`classify-${randomUUID()}`, settings, system, messages, (e) => {
+      if (e.type === 'done') resolve(e.text)
+      else if (e.type === 'error') reject(new Error(e.message))
+    })
+  )
+  return parseVerdict(text, req.folders.map((f) => f.id))
 }
 
 async function run(id: string, settings: Settings, system: string, messages: ChatMessage[], emit: Emit) {

@@ -10,6 +10,7 @@ import type {
   Integration,
   MeetingApp,
   Note,
+  NoteClassification,
   Panel,
   Settings,
   Template,
@@ -117,6 +118,10 @@ interface State {
   toggleNoteFolder: (noteId: string, folderId: string) => void
   /** "Put the next meetings here?": yes makes the rule, no stops asking for this series and folder. */
   answerSeriesOffer: (yes: boolean) => void
+  /** The model's answer about a note (lib/classify.ts); not an edit, so the note keeps its time. */
+  setClassification: (noteId: string, c: NoteClassification) => void
+  /** The model's folder: yes puts the note there (making the folder if it is a new one), no dismisses it. */
+  answerClassification: (noteId: string, yes: boolean) => void
   /** The note won't be suggested this folder again. */
   dismissFolderSuggestion: (noteId: string, folderId: string) => void
   /** A folder for a recurring meeting: every note of the series goes in, and so will the next ones. */
@@ -348,6 +353,15 @@ export const useStore = create<State>((set, get) => {
               : withDeclined(f, offer.seriesId)
         )
       }))
+    },
+    setClassification: (noteId, classification) => mapNote(noteId, (n) => ({ ...n, classification })),
+    answerClassification: (noteId, yes) => {
+      const c = get().data?.notes.find((n) => n.id === noteId)?.classification
+      if (!c || c.status !== 'pending') return
+      const folderId = yes ? (c.folderId ?? (c.newFolder ? get().createFolder(c.newFolder).id : null)) : null
+      if (folderId) get().toggleNoteFolder(noteId, folderId)
+      else if (!yes && c.folderId) get().dismissFolderSuggestion(noteId, c.folderId)
+      get().setClassification(noteId, { ...c, status: yes ? 'accepted' : 'dismissed' })
     },
     dismissFolderSuggestion: (noteId, folderId) =>
       mapNote(noteId, (n) =>

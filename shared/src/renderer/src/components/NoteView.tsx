@@ -30,6 +30,7 @@ import { htmlToMarkdown, markAuthorship, markdownToHtml } from '../lib/markdown'
 import { isMac } from '../lib/platform'
 import { stopTranscription } from '../lib/transcription'
 import { ruleFor } from '../lib/series'
+import { classifyNote } from '../lib/classify'
 import { suggestFolder } from '../lib/suggest'
 import { uid, useNote, useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
@@ -147,7 +148,7 @@ function FolderSuggestionBar({ note, recording }: { note: Note; recording: boole
         : null,
     [enabled, recording, offering, note, notes, folders, events, accounts, declinedSeries]
   )
-  if (!suggestion) return null
+  if (!suggestion) return enabled && !recording && !offering ? <ModelFolderBar note={note} /> : null
   const { toggleNoteFolder, dismissFolderSuggestion, createSeriesFolder, declineSeriesFolder } = useStore.getState()
 
   if (suggestion.type === 'new-folder') {
@@ -181,6 +182,34 @@ function FolderSuggestionBar({ note, recording }: { note: Note; recording: boole
       </Button>
       <Button variant="soft" size="sm" onClick={() => toggleNoteFolder(note.id, folder.id)}>
         Add
+      </Button>
+    </div>
+  )
+}
+
+/** The model's folder for the note (lib/classify.ts), when past notes had none to offer. */
+function ModelFolderBar({ note }: { note: Note }) {
+  const folders = useStore((s) => s.data!.folders)
+  const answer = useStore((s) => s.answerClassification)
+  const c = note.classification
+  if (!c || c.status !== 'pending' || note.folderIds.length) return null
+  const folder = c.folderId ? folders.find((f) => f.id === c.folderId) : undefined
+  if (c.folderId && (!folder || note.dismissedFolderSuggestions?.includes(c.folderId))) return null
+  if (!folder && !c.newFolder) return null
+  return (
+    <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+      <Sparkles size={14} className="shrink-0 text-ink-tertiary" />
+      <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+        {folder ? 'Add to ' : 'Make a folder '}
+        <span className="font-medium text-ink-primary">{folder ? folder.name : c.newFolder}</span>
+        {folder ? '?' : ' for this meeting?'}
+        {c.reason && <span className="text-ink-tertiary"> {c.reason.replace(/\.?$/, '.')}</span>}
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => answer(note.id, false)}>
+        No
+      </Button>
+      <Button variant="soft" size="sm" onClick={() => answer(note.id, true)}>
+        {folder ? 'Add' : 'Make folder'}
       </Button>
     </div>
   )
@@ -444,6 +473,8 @@ export function NoteView({ id }: { id: string }) {
       }
       if (!md) throw new Error('Nothing was generated.')
       updatePanel(id, panelId, { markdown: md, html: markAuthorship(markdownToHtml(md), current.notesMarkdown) })
+      // With the notes written, the model can tell which folder the meeting goes in (once per note).
+      void classifyNote(id)
     } catch (err) {
       removePanel(id, panelId)
       setView('mine')

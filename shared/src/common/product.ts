@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRequest, EnhanceRequest, Recipe, Settings, Template } from './types'
+import type { ChatMessage, ChatRequest, EnhanceRequest, FolderRequest, Recipe, Settings, Template } from './types'
 
 // What makes one app built on this code different from another. Each app (apps/<name>) has
 // a profile and hands it over before anything else loads; nothing here knows the apps by name.
@@ -51,4 +51,6 @@ export interface Prompt {
 export interface Prompts {
   enhance(req: EnhanceRequest, settings: Settings): Prompt
   chat(req: ChatRequest, settings: Settings): Prompt
+  /** Which folder a meeting belongs in. An app without it never sends a meeting for that (Rye, until notes are anonymized). */
+  folders?(req: FolderRequest, settings: Settings): Prompt
 }

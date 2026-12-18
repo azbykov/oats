@@ -166,6 +166,8 @@ export interface Note {
   seriesId?: string
   /** Folders the user won't have this note in: suggestions turned down, or taken out of by hand. */
   dismissedFolderSuggestions?: string[]
+  /** What the model made of the meeting once its notes were written: kind, sensitivity, a folder. */
+  classification?: NoteClassification
   /** Template picked when the note was started (e.g. from the meeting card). */
   templateId?: string
   createdAt: string
@@ -182,6 +184,53 @@ export interface Folder {
   seriesRules?: SeriesRule[]
   /** Series the user said no to adding here: the question isn't asked again. */
   declinedSeries?: string[]
+}
+
+/** The kinds of meeting the model tells apart (Granola's list). */
+export const MEETING_TYPES = [
+  'internal_team_sync',
+  'one_on_one',
+  'strategy_or_planning',
+  'decision_or_problem_solving',
+  'review_or_retro',
+  'sales_or_prospect',
+  'customer_success',
+  'external_communications',
+  'user_research',
+  'recruiting',
+  'people_or_hr',
+  'governance_or_board',
+  'learning_or_knowledge'
+] as const
+export type MeetingType = (typeof MEETING_TYPES)[number]
+
+/** The model's answer about one meeting (docs/agent/folders.md, stage 3). */
+export interface FolderVerdict {
+  /** One of the folders it was shown, or null. */
+  folderId: string | null
+  /** A name for a new folder, when none fits and the meeting clearly belongs to something ongoing. */
+  newFolder?: string
+  meetingType?: MeetingType
+  /** Pay, performance, health, dismissal, legal, M&A, investigations. */
+  sensitive: boolean
+  /** One short line, shown with the suggestion. */
+  reason: string
+}
+
+export interface NoteClassification extends FolderVerdict {
+  at: string
+  /** What the user did with the folder in it; it is asked for once per note. */
+  status: 'pending' | 'accepted' | 'dismissed'
+}
+
+/** What the model is shown to pick a folder: no names of people, only their mail domains. */
+export interface FolderRequest {
+  title: string
+  date: string
+  domains: string[]
+  /** The written notes, or the start of the transcript when there are none. */
+  summary: string
+  folders: { id: string; name: string; recent: string[] }[]
 }
 
 /** "Put the next meetings of this series into the folder." */
