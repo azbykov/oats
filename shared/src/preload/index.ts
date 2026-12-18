@@ -95,6 +95,12 @@ const api = {
   getDictationPill: (): Promise<(DictationPillView & { theme: Theme }) | null> => ipcRenderer.invoke('dictation-pill:get'),
   onDictationPill: (cb: (view: DictationPillView & { theme: Theme }) => void) => on('dictation-pill:view', cb),
   onDictationLevel: (cb: (level: number) => void) => on('dictation-pill:level', cb),
+  // Windows: the hidden window that records dictations (main/dictation-win.ts).
+  onDictationMicCommand: (cb: (command: { type: 'start' | 'stop' | 'play'; sound?: 'start' | 'stop' }) => void) =>
+    on('dictation-mic:command', cb),
+  dictationMicEvent: (event: { type: 'ready' | 'started' | 'stopped' | 'error'; message?: string }) =>
+    ipcRenderer.send('dictation-mic:event', event),
+  dictationMicChunk: (samples: Float32Array) => ipcRenderer.send('dictation-mic:chunk', samples),
   beginRecording: (meta: RecordingMeta) => ipcRenderer.send('rec:begin', meta),
   appendRecording: (id: string, pcm: ArrayBuffer) => ipcRenderer.send('rec:chunk', id, pcm),
   finishRecording: (id: string): Promise<void> => ipcRenderer.invoke('rec:finish', id),

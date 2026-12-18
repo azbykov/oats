@@ -2,6 +2,7 @@ import { Globe } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import type { DictationKey, DictationPillView, Settings } from '../../../../common/types'
 import { PillBody } from '../DictationPill'
+import { isMac } from '../../lib/platform'
 
 // The top of the Dictation settings page: a dictation played over and over, so it's clear what
 // the feature does before turning it on. The key goes down, the pill listens, the text comes in
@@ -134,14 +135,14 @@ function Waveform({ fading }: { fading: boolean }) {
   )
 }
 
-const KEYCAPS: Record<DictationKey, { symbol: string; word: string }> = {
-  rightOption: { symbol: '⌥', word: 'option' },
-  rightCommand: { symbol: '⌘', word: 'command' },
-  fn: { symbol: '', word: 'fn' }
-}
+const KEYCAPS: Record<DictationKey, { symbol: string; word: string }> = isMac
+  ? { rightOption: { symbol: '⌥', word: 'option' }, rightCommand: { symbol: '⌘', word: 'command' }, fn: { symbol: '', word: 'fn' } }
+  : { rightOption: { symbol: '', word: 'alt' }, rightCommand: { symbol: '', word: 'ctrl' }, fn: { symbol: '', word: 'alt' } }
 
-/** The key from the settings, as it looks on a Mac keyboard; it goes down while the demo talks. */
-function Keycap({ dictationKey, pressed }: { dictationKey: DictationKey; pressed: boolean }) {
+/** The key from the settings, as it looks on this keyboard; it goes down while the demo talks. */
+function Keycap({ dictationKey: setting, pressed }: { dictationKey: DictationKey; pressed: boolean }) {
+  // Windows has no Fn to listen to: right Alt stands in for it.
+  const dictationKey = !isMac && setting === 'fn' ? 'rightOption' : setting
   const cap = KEYCAPS[dictationKey]
   return (
     <div

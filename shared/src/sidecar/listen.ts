@@ -17,6 +17,7 @@ import {
   whisperPass,
   wordsFromTokens
 } from './common'
+import { Dictation, type DictationConfig } from './dictate'
 
 // Local streaming transcription with whisper.cpp — the cross-platform twin of
 // the Swift sidecar's `listen` (same stdin frames, same JSON lines).
@@ -31,6 +32,11 @@ import {
 //            kind 1 audio: payload is 16 kHz mono Int16 LE PCM
 //            kind 2 reset: a new recording session starts at t = 0 for this channel
 //            kind 3 flush: the user stopped; finalise any open utterance
+//            kind 4 control, JSON: {type: "meeting", language, wordsChannels} sets the meeting's
+//              language and the channels whose finals carry word timings, so a long-lived
+//              listener serves meeting after meeting without reloading the model;
+//              {type: "dictation", …} and {type: "dictation-file", …}: see dictate.ts
+//            kind 5 dictation audio: see dictate.ts
 // stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs}
 //          finals on channels listed in --words-channels also carry words:
 //          [{w, s, e}] (ms) so the app can split a line at speaker changes
@@ -192,8 +198,15 @@ class Channel {
   }
 }
 
-/** Finals are processed in order; only the newest partial per channel is kept. */
+/** Work for the Whisper model that isn't a meeting's: a dictation waiting for its text. */
+type Task = () => Promise<void>
+
+/**
+ * Dictations first, then finals in order; only the newest partial per channel is kept.
+ * Someone waits at the cursor for a dictation, while a meeting's line can come a moment later.
+ */
 class Jobs {
+  private urgent: Task[] = []
   private finals: Utterance[] = []
   private partials = new Map<number, Utterance>()
   private wake: (() => void) | null = null
@@ -209,6 +222,11 @@ class Jobs {
     this.notify()
   }
 
+  pushUrgent(task: Task) {
+    this.urgent.push(task)
+    this.notify()
+  }
+
   close() {
     this.closed = true
     this.notify()
@@ -219,8 +237,10 @@ class Jobs {
     this.wake = null
   }
 
-  async take(): Promise<Utterance | null> {
+  async take(): Promise<Utterance | Task | null> {
     for (;;) {
+      const task = this.urgent.shift()
+      if (task) return task
       const final = this.finals.shift()
       if (final) return final
       const [key] = [...this.partials.keys()].sort((a, b) => a - b)
@@ -279,9 +299,10 @@ async function transcribeUtterance(
 }
 
 export async function runListen(f: Record<string, string>) {
-  const language = whisperLanguage(f.language)
+  // Set by flags, or by a "meeting" control frame when a new meeting starts.
+  let language = whisperLanguage(f.language)
   // Word timings cost extra decoder work, so only compute them where they're used.
-  const wordChannels = new Set((f['words-channels'] ?? '').split(',').filter(Boolean).map(Number))
+  let wordChannels = new Set((f['words-channels'] ?? '').split(',').filter(Boolean).map(Number))
   const modelsDir = requireFlag(f, 'models-dir')
 
   const [whisper, vadModel] = await Promise.all([requireModel(f), auxModel(modelsDir, 'vad')])
@@ -303,11 +324,51 @@ export async function runListen(f: Record<string, string>) {
 
   const worker = (async () => {
     for (let u = await jobs.take(); u; u = await jobs.take()) {
-      await transcribeUtterance(whisper, u, channels.get(u.channel)!, language, wordChannels.has(u.channel))
+      if (typeof u === 'function') await u()
+      else await transcribeUtterance(whisper, u, channels.get(u.channel)!, language, wordChannels.has(u.channel))
     }
   })()
 
+  // Dictation shares this Whisper: its clips go ahead of the meeting's.
+  const dictation = new Dictation(
+    modelsDir,
+    (samples, lang) =>
+      new Promise<string>((resolve, reject) =>
+        jobs.pushUrgent(() =>
+          whisperPass(whisper, samples, { language: lang, fallback: true }).then((res) => resolve(res.result), reject)
+        )
+      )
+  )
+
+  const control = (message: Record<string, unknown>) => {
+    switch (message.type) {
+      case 'meeting':
+        language = whisperLanguage(typeof message.language === 'string' ? message.language : undefined)
+        wordChannels = new Set(Array.isArray(message.wordsChannels) ? message.wordsChannels.map(Number) : [])
+        return
+      case 'dictation':
+        return dictation.configure(message as unknown as DictationConfig)
+      case 'dictation-file':
+        return void dictation.transcribeFile(String(message.path), message.language as DictationConfig['language'])
+    }
+  }
+
   for await (const { kind, channel: id, payload } of stdinFrames()) {
+    if (kind === 4) {
+      try {
+        control(JSON.parse(payload.toString('utf8')))
+      } catch (err) {
+        process.stderr.write(`oats-audio: bad control frame: ${err instanceof Error ? err.message : err}\n`)
+      }
+      continue
+    }
+    if (kind === 5) {
+      if (payload.length < 4) continue
+      // Copied into its own buffer: Float32Array needs 4-byte alignment.
+      const body = new Uint8Array(payload.subarray(4, 4 + ((payload.length - 4) & ~3)))
+      dictation.transcribe(payload.readUInt32LE(0), new Float32Array(body.buffer))
+      continue
+    }
     let channel = channels.get(id)
     if (!channel) {
       channel = new Channel(id, newVad())

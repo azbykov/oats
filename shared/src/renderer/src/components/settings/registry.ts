@@ -35,7 +35,8 @@ export const PAGES: Page[] = [
     id: 'dictation',
     label: 'Typing (Spelt)',
     aliases: ['dictation', 'voice typing', 'hold to talk', 'speak'],
-    visible: () => isMac
+    // Mac (SpeltCore in the Swift sidecar) and Windows (main/dictation-win.ts).
+    visible: () => isMac || window.oats.platform === 'win32'
   },
   { id: 'ai', label: 'AI', aliases: ['model', 'provider', 'claude', 'openai'] },
   { id: 'integrations', label: 'Integrations', aliases: ['notion', 'connectors'], visible: () => product.features.notion },

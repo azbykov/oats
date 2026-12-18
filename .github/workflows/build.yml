@@ -1,7 +1,9 @@
 # Builds Oats on real runners and attaches the results to the run:
 #   Oats-Setup     dist/Oats-Setup-<version>.exe, with npm's win32 builds of whisper.cpp
-#                  and sherpa-onnx, after a smoke test of the packaged audio sidecar and
-#                  of the embedding runtime (onnxruntime-node + app-local VC++ runtime)
+#                  and sherpa-onnx, after a smoke test of the packaged audio sidecar (with
+#                  dictation's recognition), of dictation's input addon (native/winput, built
+#                  here with node-gyp) and of the embedding runtime (onnxruntime-node +
+#                  app-local VC++ runtime)
 #   Oats-mac-arm64 Oats.app for Apple Silicon (Swift sidecar + TCC addon), signed ad hoc
 #   Oats-mac-x64   Oats.app for Intel Macs (Node sidecar + universal TCC addon), signed ad
 #                  hoc, after the same sidecar smoke test as Windows
@@ -82,6 +84,10 @@ jobs:
       - name: Smoke-test audio sidecar
         shell: pwsh
         run: node scripts/smoke-sidecar.mjs dist/win-unpacked "$env:RUNNER_TEMP\speech.wav"
+
+      # Dictation's hold key, pasting, clipboard and the app in front (native/winput).
+      - name: Smoke-test dictation input
+        run: node scripts/smoke-winput.mjs dist/win-unpacked
 
       # Semantic search's ONNX runtime, and the VC++ runtime DLLs it needs shipped beside it.
       - name: Smoke-test embedding runtime

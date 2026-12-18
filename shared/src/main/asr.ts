@@ -222,12 +222,18 @@ function spawnListener(model: string): Promise<void> {
         current.loaded = true
         return resolve()
       }
+      if (e.type === 'dictation-result') return settleDictation(e)
       if (typeof e.type === 'string' && e.type.startsWith('dictation')) return dictationEvents?.(e)
       const target = current.sender
       if (target && !target.isDestroyed()) target.send('asr:event', e as AsrEvent)
     })
     proc.on('exit', () => {
       reject(new Error(`Whisper failed to start: ${lastStderrLine(stderr)}`))
+      for (const [id, wait] of dictationWaits) {
+        if (wait.proc !== proc) continue
+        dictationWaits.delete(id)
+        wait.reject(new Error(`Whisper stopped: ${lastStderrLine(stderr)}`))
+      }
       if (listener !== current) return
       listener = null
       const target = current.sender
@@ -306,7 +312,46 @@ export async function configureDictation(model: string | null, config: Record<st
   return ready
 }
 
-/** kind: 1 audio, 2 reset (new session), 3 flush (finalise open speech), 4 control (JSON). */
+// Windows: Oats records the dictation itself (main/dictation-win.ts) and hands the clip to
+// the listener, which answers with the text under the clip's id (sidecar/dictate.ts).
+
+export interface DictationResult {
+  text: string
+  language: string
+  engine: string
+  ms: number
+}
+
+let nextDictationId = 1
+const dictationWaits = new Map<
+  number,
+  { proc: ChildProcessWithoutNullStreams; resolve: (r: DictationResult) => void; reject: (e: Error) => void }
+>()
+
+function settleDictation(e: ListenerEvent) {
+  const wait = dictationWaits.get(Number(e.id))
+  if (!wait) return
+  dictationWaits.delete(Number(e.id))
+  if (typeof e.error === 'string') return wait.reject(new Error(e.error))
+  wait.resolve({ text: String(e.text ?? ''), language: String(e.language ?? ''), engine: String(e.engine ?? ''), ms: Number(e.ms) })
+}
+
+/** Recognises a dictation (16 kHz mono) with the listener's models, ahead of a meeting's audio. */
+export function recogniseDictation(samples: Float32Array): Promise<DictationResult> {
+  if (!listener || listener.proc.exitCode !== null) return Promise.reject(new Error('Dictation is not running'))
+  const id = nextDictationId
+  nextDictationId = (nextDictationId % 0xffff_fff0) + 1
+  const payload = new Uint8Array(4 + samples.byteLength)
+  new DataView(payload.buffer).setUint32(0, id, true)
+  payload.set(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength), 4)
+  const proc = listener.proc
+  return new Promise<DictationResult>((resolve, reject) => {
+    dictationWaits.set(id, { proc, resolve, reject })
+    sendFrame(5, 0, payload.buffer)
+  })
+}
+
+/** kind: 1 audio, 2 reset (new session), 3 flush (finalise open speech), 4 control (JSON), 5 dictation audio (Windows). */
 export function sendFrame(kind: number, channel: number, payload?: ArrayBuffer) {
   if (!listener || listener.proc.exitCode !== null) return
   const body = payload ? Buffer.from(payload) : Buffer.alloc(0)

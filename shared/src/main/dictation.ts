@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { DictationPillView, DictationStatus, Settings, Theme } from '../common/types'
 import * as asr from './asr'
+import { applyWinDictation, setWinEngineReady, winDictationAvailable, winKeysRunning } from './dictation-win'
 import { audioEngine, audioHelper } from './sidecar'
 import * as silo from './silo'
 
@@ -13,6 +14,8 @@ import * as silo from './silo'
 // it needs, draws the pill (the sidecar only says what to show) and keeps the history of
 // what was typed, in the encrypted database. The dictionary, replacements and styles are
 // passed on with the settings: SpeltCore applies them before it types.
+// On Windows SpeltCore can't run: the Node sidecar only recognises, and dictation-win.ts
+// does the keys, the microphone and typing, reporting here with the same events.
 
 interface Deps {
   settings: () => Settings
@@ -23,8 +26,12 @@ let deps: Deps | null = null
 let status: DictationStatus = { available: false, state: 'off', accessibility: false }
 let applied = ''
 
-const available = () => process.platform === 'darwin' && audioEngine() === 'whisperkit' && !!audioHelper()
-const trusted = () => process.platform === 'darwin' && systemPreferences.isTrustedAccessibilityClient(false)
+const windows = process.platform === 'win32'
+const available = () =>
+  !!audioHelper() &&
+  ((process.platform === 'darwin' && audioEngine() === 'whisperkit') || (windows && winDictationAvailable()))
+// Windows asks no permission for a keyboard hook or for typing.
+const trusted = () => windows || (process.platform === 'darwin' && systemPreferences.isTrustedAccessibilityClient(false))
 
 /** To every window but the pill. */
 function broadcast(channel: string, ...args: unknown[]) {
@@ -88,6 +95,12 @@ export function applyDictation() {
   const key = `${JSON.stringify(config)}|${s.whisperModel}`
   if (key === applied) return
   applied = key
+  if (windows) {
+    applyWinDictation(
+      { enabled: config.enabled, holdKey: s.dictationKey, sounds: s.dictationSounds, rules: config.rules },
+      onEvent
+    )
+  }
   if (!config.enabled) {
     setStatus({ state: 'off', message: undefined, progress: undefined })
     hidePill()
@@ -118,8 +131,15 @@ function onEvent(e: Record<string, unknown>) {
   switch (e.type) {
     case 'dictation-status': {
       const accessibility = e.accessibility === true
-      const state = e.status as DictationStatus['state']
+      let state = e.status as DictationStatus['state']
       if (state === 'off' && deps?.settings().dictation) return
+      if (windows) {
+        setWinEngineReady(state === 'ready')
+        if (state === 'ready' && !winKeysRunning()) {
+          state = 'error'
+          e = { ...e, message: 'Windows refused the keyboard hook: the dictation key can’t be heard.' }
+        }
+      }
       setStatus({
         state: state === 'missing' && status.state === 'downloading' ? 'downloading' : state,
         message: typeof e.message === 'string' ? e.message : undefined,

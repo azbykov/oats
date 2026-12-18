@@ -100,6 +100,40 @@ large-v3 turbo скачивать не придётся. Недостающее 
 В Oats ту же роль играет `native/audio/Sources/OatsAudio/Dictate.swift`: события
 для плашки уходят JSON-строками в stdout, настройки приходят управляющим кадром.
 
+## Диктовка в Oats на Windows
+
+SpeltCore на Windows не собрать: он стоит на AppKit, CGEvent, AX и CoreML. Поэтому в Oats для
+Windows те же правила повторены без Swift, а события для плашки и истории — те же, что шлёт
+Swift-сайдкар:
+
+| Что | Где | Двойник в SpeltCore |
+|---|---|---|
+| Распознавание: GigaAM (sherpa-onnx, CPU), Whisper встреч без очереди, язык — Whisper base | `shared/src/sidecar/dictate.ts` в Node-`listen` | `SpeechRouter`, `GigaAMTranscriber`, `Dictate.swift` |
+| Удержание, двойное нажатие, Esc, фильтр тишины | `shared/src/main/spelt-controller.ts` | `DictationController` |
+| Очистка, словарь, замены, стили, категории приложений | `shared/src/common/spelt.ts` | `TextCleanup`, `TextRules` |
+| Клавиша (low-level hook), Ctrl+V, буфер обмена, окно впереди, поле пароля (UI Automation) | `native/winput` (C++, N-API) | `HoldKeyMonitor`, `TextInserter`, `FrontApp` |
+| Микрофон | скрытое окно Oats (`DictationMic.tsx`), 16 кГц | `AudioRecorder` |
+| Связка | `shared/src/main/dictation-win.ts` | — |
+
+Правка правил делается в обоих местах; случаи в `shared/src/common/spelt.test.ts` — те, на
+которых совпадают Swift и TypeScript. Клавиши: правый ⌥ на Windows — правый Alt (одиночное
+нажатие маскируется, чтобы не открывалось меню), правый ⌘ — правый Ctrl; Fn Windows не видит.
+
+`native/winput` собирается только на Windows (`npm run build:winput`, его вызывает
+`npm run dist:win`); на CI это делает windows-latest и проверяет `scripts/smoke-winput.mjs`.
+Распознавание проверяет `scripts/smoke-sidecar.mjs`, его можно гонять и на Mac
+(`OATS_AUDIO_ENGINE=node` включает Node-сайдкар и в самом Oats).
+
+Ограничения на Windows:
+
+- в окна, запущенные от администратора, Windows не пускает ни клавишу, ни Ctrl+V из обычной
+  программы: текст остаётся в буфере обмена, плашка просит вставить его самому;
+- микрофон — системный по умолчанию, выбор микрофона для встреч на диктовку не влияет;
+- «авто» решает по самому вероятному языку Whisper base (у WhisperKit есть ещё и порог
+  уверенности); всё, что не английский, идёт в GigaAM;
+- символ перед курсором (нужен ли пробел) и поле пароля приложения сообщают через UI
+  Automation; что не сообщает — вставляется без пробела и как обычное поле.
+
 ## Ограничения
 
 - Подпись: `build-app.sh` подписывает сертификатом «Spelt Dev» (или прежним «SayMyName Dev») из связки

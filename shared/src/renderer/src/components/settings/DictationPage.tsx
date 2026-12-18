@@ -1,6 +1,7 @@
 import { ArrowLeftRight, BookText, Clock, History, Keyboard, Languages, Mic, Type, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { DictationKey, DictationStatus, Settings } from '../../../../common/types'
+import { isMac, thisComputer } from '../../lib/platform'
 import { useStore } from '../../lib/store'
 import { Button } from '../ui'
 import { HistoryPage } from './dictation/HistoryPage'
@@ -13,11 +14,17 @@ import { DictationDemo } from './DictationDemo'
 // Dictation: hold a key, speak, and the text is typed where the cursor is, in any app.
 // Main runs it (main/dictation.ts); this page turns it on and shows what it still needs.
 
-const KEYS: { id: DictationKey; label: string }[] = [
-  { id: 'rightOption', label: 'Right ⌥ Option' },
-  { id: 'rightCommand', label: 'Right ⌘ Command' },
-  { id: 'fn', label: 'Fn / 🌐' }
-]
+// Windows has no Fn to listen to; the same settings stand for the keys in the same place.
+const KEYS: { id: DictationKey; label: string }[] = isMac
+  ? [
+      { id: 'rightOption', label: 'Right ⌥ Option' },
+      { id: 'rightCommand', label: 'Right ⌘ Command' },
+      { id: 'fn', label: 'Fn / 🌐' }
+    ]
+  : [
+      { id: 'rightOption', label: 'Right Alt' },
+      { id: 'rightCommand', label: 'Right Ctrl' }
+    ]
 
 const LANGUAGES: { id: Settings['dictationLanguage']; label: string }[] = [
   { id: 'auto', label: 'Russian or English' },
@@ -25,7 +32,9 @@ const LANGUAGES: { id: Settings['dictationLanguage']; label: string }[] = [
   { id: 'en', label: 'English' }
 ]
 
-const KEY_NAMES: Record<DictationKey, string> = { rightOption: 'right ⌥', rightCommand: 'right ⌘', fn: 'Fn' }
+const KEY_NAMES: Record<DictationKey, string> = isMac
+  ? { rightOption: 'right ⌥', rightCommand: 'right ⌘', fn: 'Fn' }
+  : { rightOption: 'right Alt', rightCommand: 'right Ctrl', fn: 'right Alt' }
 
 function useDictationStatus() {
   const [status, setStatus] = useState<DictationStatus | null>(null)
@@ -74,7 +83,7 @@ function MainPage() {
   return (
     <SettingsPage
       title="Typing"
-      description={`Hold ${key}, speak, and let go: the text is typed where the cursor is, in any app. Tap it twice to keep talking hands-free, tap once more to stop. Esc cancels. Speech is recognised on this Mac and never leaves it.`}
+      description={`Hold ${key}, speak, and let go: the text is typed where the cursor is, in any app. Tap it twice to keep talking hands-free, tap once more to stop. Esc cancels. Speech is recognised on ${thisComputer} and never leaves it.`}
     >
       <Card>
         <DictationDemo dictationKey={settings.dictationKey} language={settings.dictationLanguage} />
@@ -101,7 +110,12 @@ function MainPage() {
           />
         </Row>
         <Row setting="dictation-key" icon={<Keyboard size={16} />} description="Hold it to talk. Pressed with another key, it works as usual.">
-          <Select value={settings.dictationKey} options={KEYS} onChange={set('dictationKey')} className="w-44" />
+          <Select
+            value={!isMac && settings.dictationKey === 'fn' ? 'rightOption' : settings.dictationKey}
+            options={KEYS}
+            onChange={set('dictationKey')}
+            className="w-44"
+          />
         </Row>
       </Card>
 
@@ -181,7 +195,7 @@ function MainPage() {
 }
 
 function StatusLine({ status, enabled }: { status: DictationStatus; enabled: boolean }) {
-  if (!status.available) return <>Needs a Mac with Apple Silicon.</>
+  if (!status.available) return <>{isMac ? 'Needs a Mac with Apple Silicon.' : 'Not available in this build of Oats.'}</>
   if (!enabled) return <>Off.</>
   switch (status.state) {
     case 'starting':

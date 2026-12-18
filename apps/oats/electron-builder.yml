@@ -83,6 +83,9 @@ win:
   extraResources:
     - from: resources/win/app-update.yml
       to: app-update.yml
+    # Dictation's keys, pasting and the app in front (native/winput, scripts/build-winput.mjs).
+    - from: ../../native/winput/build/Release/oats_winput.node
+      to: oats_winput.node
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

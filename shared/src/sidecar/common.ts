@@ -14,6 +14,7 @@ export const usage = `usage:
   oats-audio diarize --input <wav> [--max-speakers N] [--output <json>] [--models-dir <dir>]
   oats-audio embed --input <wav> [--output <json>] [--models-dir <dir>]
   oats-audio prepare-asr --model <variant> --models-dir <dir>
+  oats-audio prepare-dictation --models-dir <dir>
   oats-audio listen --model <variant> --models-dir <dir> [--language <code>] [--words-channels 1]
   oats-audio transcribe --input <wav> --model <variant> --models-dir <dir> [--language <code>] [--words 1] [--output <json>]
   oats-audio watch-mic`
