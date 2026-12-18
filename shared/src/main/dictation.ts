@@ -1,14 +1,18 @@
 import { BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { DictationPillView, DictationStatus, Settings, Theme } from '../common/types'
 import * as asr from './asr'
 import { audioEngine, audioHelper } from './sidecar'
+import * as silo from './silo'
 
 // Dictation: hold a key, speak, and the text is typed where the cursor is. The engine is
 // SpeltCore (native/spelt), the same as the standalone Spelt app, running inside
 // `oats-audio listen` next to the meeting model (asr.ts), so Whisper is loaded once.
 // Russian goes to GigaAM. This module turns it on and off from settings, downloads what
-// it needs, and draws the pill: the sidecar only says what to show.
+// it needs, draws the pill (the sidecar only says what to show) and keeps the history of
+// what was typed, in the encrypted database. The dictionary, replacements and styles are
+// passed on with the settings: SpeltCore applies them before it types.
 
 interface Deps {
   settings: () => Settings
@@ -22,11 +26,16 @@ let applied = ''
 const available = () => process.platform === 'darwin' && audioEngine() === 'whisperkit' && !!audioHelper()
 const trusted = () => process.platform === 'darwin' && systemPreferences.isTrustedAccessibilityClient(false)
 
+/** To every window but the pill. */
+function broadcast(channel: string, ...args: unknown[]) {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w !== pill && !w.isDestroyed()) w.webContents.send(channel, ...args)
+  }
+}
+
 function setStatus(next: Partial<DictationStatus>) {
   status = { ...status, ...next, available: available() }
-  for (const w of BrowserWindow.getAllWindows()) {
-    if (w !== pill) w.webContents.send('dictation:status', status)
-  }
+  broadcast('dictation:status', status)
 }
 
 export function initDictation(d: Deps) {
@@ -42,7 +51,14 @@ export function initDictation(d: Deps) {
     }
   })
   ipcMain.handle('dictation-pill:get', () => view)
-  ipcMain.on('dictation:preview', () => preview())
+  ipcMain.handle('dictation:history', async (_e, limit?: number) => {
+    await prune()
+    return silo.listDictations(limit)
+  })
+  ipcMain.handle('dictation:history-delete', async (_e, ids?: string[]) => {
+    await silo.deleteDictations(ids)
+    broadcast('dictation:history-changed')
+  })
   applyDictation()
 }
 
@@ -50,13 +66,24 @@ export function initDictation(d: Deps) {
 export function applyDictation() {
   if (!deps) return
   const s = deps.settings()
+  if (s.dictationHistoryDays !== historyDays) {
+    historyDays = s.dictationHistoryDays
+    prune().then(() => broadcast('dictation:history-changed'), () => {})
+  }
   const config = {
     type: 'dictation',
     enabled: s.dictation && available(),
     holdKey: s.dictationKey,
     language: s.dictationLanguage,
     russianEngine: 'gigaam',
-    sounds: s.dictationSounds
+    sounds: s.dictationSounds,
+    rules: {
+      dictionary: s.dictationDictionary
+        .filter((t) => t.term.trim())
+        .map((t) => ({ term: t.term.trim(), heardAs: t.heardAs.map((h) => h.trim()).filter(Boolean) })),
+      replacements: s.dictationReplacements.filter((r) => r.say.trim() && r.text).map((r) => ({ say: r.say.trim(), text: r.text })),
+      styles: s.dictationStyles
+    }
   }
   const key = `${JSON.stringify(config)}|${s.whisperModel}`
   if (key === applied) return
@@ -111,27 +138,43 @@ function onEvent(e: Record<string, unknown>) {
     case 'dictation-level':
       if (pill && !pill.isDestroyed()) pill.webContents.send('dictation-pill:level', Number(e.level))
       return
+    case 'dictation-text':
+      if (e.inserted !== false) record(e).catch((err) => console.error('Could not save the dictation', err))
+      return
   }
 }
 
-// ---- the pill ----
+// ---- the history ----
 
-/** What a dictation looks like, without the key or the microphone: from the settings page. */
-function preview() {
-  showPill({ mode: 'recording', locked: false })
-  const started = Date.now()
-  const levels = setInterval(() => {
-    if (pill && !pill.isDestroyed()) pill.webContents.send('dictation-pill:level', 0.3 + 0.5 * Math.abs(Math.sin((Date.now() - started) / 180)))
-  }, 50)
-  setTimeout(() => {
-    clearInterval(levels)
-    showPill({ mode: 'transcribing' })
-  }, 2000)
-  setTimeout(() => {
-    showPill({ mode: 'message', text: 'The text goes where the cursor is' })
-    hidePill(2200)
-  }, 3000)
+let historyDays: number | null | undefined
+
+const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+async function record(e: Record<string, unknown>) {
+  if (!deps || deps.settings().dictationHistoryDays === 0 || !text(e.text)) return
+  await silo.addDictation({
+    id: randomUUID(),
+    createdAt: new Date().toISOString(),
+    text: String(e.text),
+    language: text(e.language),
+    engine: text(e.engine),
+    audioMs: number(e.audioMs),
+    app: text(e.app),
+    appId: text(e.appId)
+  })
+  await prune()
+  broadcast('dictation:history-changed')
 }
+
+/** Drops what is older than the user keeps; with "Don't keep", everything. */
+async function prune() {
+  const days = deps?.settings().dictationHistoryDays
+  if (days === null || days === undefined) return
+  await silo.pruneDictations(new Date(Date.now() - days * 24 * 3600_000).toISOString())
+}
+
+// ---- the pill ----
 
 // A capsule at the bottom centre of the screen with the pointer, like Spelt's. It never
 // takes focus (the text goes to the app in front) and lets every click through.

@@ -453,6 +453,7 @@ private struct Control: Decodable {
     let language: String?
     let wordsChannels: [UInt8]?
     let path: String?
+    let appId: String?
 }
 
 private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictation) async {
@@ -471,7 +472,7 @@ private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictati
         await MainActor.run { dictation.configure(config) }
     case "dictation-file":
         guard let path = message.path else { return }
-        await MainActor.run { dictation.transcribeFile(path) }
+        await MainActor.run { dictation.transcribeFile(path, appId: message.appId) }
     default:
         break
     }

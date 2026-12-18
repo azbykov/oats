@@ -15,10 +15,11 @@ import WhisperKit
 // stdout — {type: "dictation-status", status: off | loading | ready | missing | error, missing?, message?, accessibility}
 //          {type: "dictation-ui", ui: recording | transcribing | hide | flash, locked?, text?, seconds?}
 //          {type: "dictation-level", level}
-//          {type: "dictation-text", text, engine, language, ms}
+//          {type: "dictation-text", text, engine, language, ms, audioMs, app, appId, category}
 //
-// Self test: {type: "dictation-file", path} recognises a file the way a dictation
-// would be (same settings, same queue) and reports dictation-text, inserting nothing.
+// Self test: {type: "dictation-file", path, appId?} recognises a file the way a dictation
+// would be (same settings, same queue, the rules for that app) and reports dictation-text,
+// inserting nothing.
 
 struct DictationConfig: Decodable, Sendable, Equatable {
     var enabled: Bool
@@ -27,6 +28,8 @@ struct DictationConfig: Decodable, Sendable, Equatable {
     var russianEngine: String?
     var inputDeviceUID: String?
     var sounds: Bool?
+    /// Dictionary, replacements and styles, applied before the text is typed.
+    var rules: TextRules?
 }
 
 /// Hands Whisper dictations to the `listen` worker and waits for the text.
@@ -90,6 +93,7 @@ final class ConfigSettings: DictationSettings {
     var inputDeviceUID: String? { config.inputDeviceUID }
     var soundsEnabled: Bool { config.sounds ?? true }
     var holdKey: HoldKey { HoldKey(rawValue: config.holdKey ?? "") ?? .rightOption }
+    var rules: TextRules { config.rules ?? TextRules() }
 }
 
 /// Owns the dictation pieces; lives on the main thread, where the key tap,
@@ -148,8 +152,11 @@ final class Dictation {
             let controller = DictationController(
                 recorder: recorder, router: router, ui: ui, settings: settings,
                 isEngineReady: { [weak self] in self?.loaded ?? false })
-            controller.onText = { text, t in
-                emit(["type": "dictation-text", "text": text, "engine": t.engine, "language": t.language ?? "", "ms": t.milliseconds])
+            controller.onText = { d in
+                emit(["type": "dictation-text", "text": d.text, "engine": d.transcription.engine,
+                      "language": d.transcription.language ?? "", "ms": d.transcription.milliseconds,
+                      "audioMs": Int(d.audioSeconds * 1000), "app": d.app.name ?? "", "appId": d.app.bundleID ?? "",
+                      "category": d.app.category.rawValue])
             }
             self.controller = controller
         }
@@ -219,7 +226,7 @@ final class Dictation {
         }
     }
 
-    func transcribeFile(_ path: String) {
+    func transcribeFile(_ path: String, appId: String?) {
         guard loaded, let settings else {
             emit(["type": "dictation-status", "status": "error", "message": "dictation is not ready"])
             return
@@ -231,11 +238,15 @@ final class Dictation {
             emit(["type": "dictation-status", "status": "error", "message": error.localizedDescription])
             return
         }
+        let rules = settings.rules
         router.transcribe(samples: samples, language: settings.language, russianEngine: settings.russianEngine) { result in
             switch result {
             case .success(let t):
-                emit(["type": "dictation-text", "text": TextCleanup.clean(t.text), "engine": t.engine,
-                      "language": t.language ?? "", "ms": t.milliseconds, "inserted": false])
+                let category = AppCategory.of(bundleID: appId, windowTitle: nil)
+                let clean = TextCleanup.clean(t.text)
+                emit(["type": "dictation-text", "text": clean.isEmpty ? "" : rules.apply(clean, category: category),
+                      "engine": t.engine, "language": t.language ?? "", "ms": t.milliseconds,
+                      "audioMs": samples.count / 16, "category": category.rawValue, "inserted": false])
             case .failure(let error):
                 emit(["type": "dictation-status", "status": "error", "message": error.localizedDescription])
             }

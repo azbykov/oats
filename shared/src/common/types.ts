@@ -371,6 +371,46 @@ export interface Settings {
   /** "auto" tells Russian from English for each dictation. */
   dictationLanguage: 'auto' | 'ru' | 'en'
   dictationSounds: boolean
+  /** How many days dictations stay in the history: 0 keeps none, null keeps them all. */
+  dictationHistoryDays: number | null
+  /** Names and terms spelled the user's way, whatever the model heard. */
+  dictationDictionary: DictationTerm[]
+  /** Say a phrase, and this text is typed instead. */
+  dictationReplacements: DictationReplacement[]
+  /** Capital letters and punctuation for each kind of app. */
+  dictationStyles: Record<DictationAppKind, DictationStyle>
+}
+
+/** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
+export interface DictationTerm {
+  term: string
+  heardAs: string[]
+}
+
+export interface DictationReplacement {
+  say: string
+  text: string
+}
+
+/** The kinds of app a style is chosen for (SpeltCore AppCategory); everything else is typed as heard. */
+export type DictationAppKind = 'email' | 'work' | 'personal' | 'ai'
+
+/** Granola's four styles: they change capital letters and punctuation, never words (SpeltCore TextStyle). */
+export type DictationStyle = 'formal' | 'casual' | 'very_casual' | 'excited'
+
+/** One typed dictation, as kept in the history. */
+export interface DictationEntry {
+  id: string
+  createdAt: string
+  /** What was typed, after the dictionary, replacements and style. */
+  text: string
+  language?: string
+  engine?: string
+  /** How long the recording was. */
+  audioMs?: number
+  /** The app it went into. */
+  app?: string
+  appId?: string
 }
 
 /** The modifier held to dictate; same names as Spelt's (SpeltCore HoldKey). */

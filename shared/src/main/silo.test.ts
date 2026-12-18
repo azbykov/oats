@@ -431,6 +431,40 @@ describe('searchChats', () => {
   })
 })
 
+describe('dictation history', () => {
+  const entry = (id: string, createdAt: string, text = id) => ({ id, createdAt, text, app: 'Slack', appId: 'com.tinyspeck.slackmacgap' })
+
+  it('keeps what was dictated, latest first, after a restart too', async () => {
+    let store = await launch()
+    await store.addDictation(entry('a', '2026-12-01T10:00:00.000Z', 'First'))
+    await store.addDictation({ ...entry('b', '2026-12-02T10:00:00.000Z', 'Second'), language: 'ru', engine: 'gigaam', audioMs: 1800 })
+    store = await launch()
+    expect(await store.listDictations()).toEqual([
+      { ...entry('b', '2026-12-02T10:00:00.000Z', 'Second'), language: 'ru', engine: 'gigaam', audioMs: 1800 },
+      entry('a', '2026-12-01T10:00:00.000Z', 'First')
+    ])
+    expect((await store.listDictations(1)).map((e) => e.id)).toEqual(['b'])
+  })
+
+  it('deletes one, the old ones, or all', async () => {
+    const store = await launch()
+    for (const [id, day] of [['a', '01'], ['b', '05'], ['c', '09'], ['d', '12']])
+      await store.addDictation(entry(id, `2026-12-${day}T10:00:00.000Z`))
+    await store.deleteDictations(['c'])
+    await store.pruneDictations('2026-12-04T00:00:00.000Z')
+    expect((await store.listDictations()).map((e) => e.id)).toEqual(['d', 'b'])
+    await store.deleteDictations()
+    expect(await store.listDictations()).toEqual([])
+  })
+
+  it('leaves no readable text in the data folder', async () => {
+    const store = await launch()
+    await store.addDictation(entry('a', '2026-12-01T10:00:00.000Z', 'a-dictation-nobody-else-should-read'))
+    await store.closeSilo()
+    for (const f of readdirSync(env.dir)) expect(readFileSync(join(env.dir, f)).toString('latin1'), f).not.toContain('a-dictation-nobody')
+  })
+})
+
 describe('encryption', () => {
   const MARKER = 'a-phrase-nobody-else-should-read'
   const note = record('a', { title: MARKER, notesMarkdown: MARKER })

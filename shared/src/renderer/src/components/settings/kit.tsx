@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { isMac } from '../../lib/platform'
 import { useStore } from '../../lib/store'
@@ -97,6 +98,48 @@ export function Row({
         {below}
       </div>
     </div>
+  )
+}
+
+/**
+ * A row that opens a page of its own, like Granola's History or Dictionary: the whole row is the
+ * button, with a chevron. `value` sits before the chevron (a count, a key).
+ */
+export function NavRow({
+  setting,
+  icon,
+  title,
+  description,
+  value,
+  onClick
+}: {
+  setting?: SettingId
+  icon?: ReactNode
+  title?: ReactNode
+  description?: ReactNode
+  value?: ReactNode
+  onClick: () => void
+}) {
+  const visible = useVisible()
+  if (setting && !visible(setting)) return null
+  return (
+    <button
+      type="button"
+      data-setting-id={setting}
+      onClick={onClick}
+      className="group/row relative flex w-full cursor-default gap-3.5 px-4 py-2.5 text-left outline-none hover:bg-fill-soft"
+    >
+      <div className="settings-divider pointer-events-none absolute inset-x-4 top-0 group-first/row:hidden" />
+      {icon && <IconTile>{icon}</IconTile>}
+      <div className={`flex min-w-0 flex-1 items-center gap-4 ${icon ? 'min-h-8' : 'min-h-6'}`}>
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <div className="text-[13px] leading-[18px] text-ink-primary">{title ?? (setting && settingDef(setting).title)}</div>
+          {description && <div className="text-xs leading-4 text-ink-secondary">{description}</div>}
+        </div>
+        {value !== undefined && <div className="shrink-0 text-xs text-ink-tertiary">{value}</div>}
+        <ChevronRight size={16} className="shrink-0 text-ink-tertiary" />
+      </div>
+    </button>
   )
 }
 

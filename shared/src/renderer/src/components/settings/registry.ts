@@ -33,8 +33,8 @@ export const PAGES: Page[] = [
   { id: 'transcription', label: 'Transcription', aliases: ['audio', 'speech', 'whisper', 'microphone'] },
   {
     id: 'dictation',
-    label: 'Dictation',
-    aliases: ['voice typing', 'hold to talk', 'speak', 'typing', 'spelt'],
+    label: 'Typing (Spelt)',
+    aliases: ['dictation', 'voice typing', 'hold to talk', 'speak'],
     visible: () => isMac
   },
   { id: 'ai', label: 'AI', aliases: ['model', 'provider', 'claude', 'openai'] },
@@ -122,10 +122,19 @@ const SETTINGS = {
   },
 
   // Dictation
-  dictation: { title: 'Dictation', page: 'dictation', aliases: ['voice typing', 'hold to talk', 'speak to type'] },
+  dictation: { title: 'Typing', page: 'dictation', aliases: ['dictation', 'voice typing', 'hold to talk', 'speak to type'] },
   'dictation-key': { title: 'Key to hold', page: 'dictation', aliases: ['shortcut', 'option', 'fn', 'globe', 'hotkey'] },
   'dictation-language': { title: 'Dictation language', page: 'dictation', aliases: ['russian', 'english', 'gigaam'] },
   'dictation-sounds': { title: 'Sounds', page: 'dictation', aliases: ['beep', 'chime'] },
+  'dictation-history': { title: 'History', page: 'dictation', aliases: ['dictation history', 'what i dictated', 'voice typing history'] },
+  'dictation-keep': { title: 'Keep history', page: 'dictation', aliases: ['auto-delete', 'retention', 'clear history'] },
+  'dictation-dictionary': { title: 'Dictionary', page: 'dictation', aliases: ['names', 'terms', 'spelling', 'vocabulary', 'words'] },
+  'dictation-replacements': {
+    title: 'Replacements',
+    page: 'dictation',
+    aliases: ['snippets', 'text expansion', 'phrases', 'email address', 'shortcuts']
+  },
+  'dictation-styles': { title: 'Styles', page: 'dictation', aliases: ['punctuation', 'capital letters', 'lowercase', 'casual', 'formal'] },
 
   // AI
   'ai-provider': { title: 'AI provider', page: 'ai', aliases: ['claude', 'openai', 'chatgpt', 'subscription'] },

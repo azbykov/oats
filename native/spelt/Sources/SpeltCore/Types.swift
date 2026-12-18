@@ -89,6 +89,12 @@ public protocol DictationSettings: AnyObject {
     /// nil means the system default input.
     var inputDeviceUID: String? { get }
     var soundsEnabled: Bool { get }
+    /// Dictionary, replacements and styles (TextRules.swift).
+    var rules: TextRules { get }
+}
+
+extension DictationSettings {
+    public var rules: TextRules { TextRules() }
 }
 
 extension DictationUI {

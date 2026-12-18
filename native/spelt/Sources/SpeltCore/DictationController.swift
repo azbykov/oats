@@ -28,8 +28,8 @@ public final class DictationController: @unchecked Sendable {
     private let isEngineReady: () -> Bool
 
     public var onStateChange: ((State) -> Void)?
-    /// Called after the text was inserted, with what was recognised and how.
-    public var onText: ((String, Transcription) -> Void)?
+    /// Called after the text was inserted: what was typed, where, and how it was recognised.
+    public var onText: ((Dictated) -> Void)?
     public private(set) var lastText: String?
 
     public private(set) var state: State = .idle {
@@ -172,9 +172,10 @@ public final class DictationController: @unchecked Sendable {
                 switch result {
                 case .success(let transcription):
                     log.notice("decoded in \(transcription.milliseconds) ms, lang \(transcription.language ?? "?", privacy: .public), engine \(transcription.engine, privacy: .public)")
-                    let text = TextCleanup.clean(transcription.text)
-                    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-                    log.notice("raw \(transcription.text.count) chars, clean \(text.count) chars, into \(front, privacy: .public)")
+                    let clean = TextCleanup.clean(transcription.text)
+                    let app = FrontApp.current()
+                    let text = clean.isEmpty ? "" : self.settings.rules.apply(clean, category: app.category)
+                    log.notice("raw \(transcription.text.count) chars, typed \(text.count) chars, into \(app.bundleID ?? "?", privacy: .public) (\(app.category.rawValue, privacy: .public))")
                     guard !text.isEmpty else {
                         self.ui.flash("Ничего не распознано")
                         return
@@ -182,7 +183,7 @@ public final class DictationController: @unchecked Sendable {
                     self.ui.hide()
                     self.lastText = text
                     TextInserter.insert(TextCleanup.joined(text, after: TextInserter.characterBeforeCaret()))
-                    self.onText?(text, transcription)
+                    self.onText?(Dictated(text: text, transcription: transcription, app: app, audioSeconds: seconds))
                 case .failure(let error):
                     log.error("decode failed: \(error.localizedDescription, privacy: .public)")
                     self.ui.flash(error.localizedDescription)

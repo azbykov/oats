@@ -30,5 +30,9 @@ export const DEFAULT_SETTINGS: Settings = {
   dictation: false,
   dictationKey: 'rightOption',
   dictationLanguage: 'auto',
-  dictationSounds: true
+  dictationSounds: true,
+  dictationHistoryDays: null,
+  dictationDictionary: [],
+  dictationReplacements: [],
+  dictationStyles: { email: 'formal', work: 'formal', personal: 'formal', ai: 'formal' }
 }
