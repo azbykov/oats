@@ -3,25 +3,25 @@ import Foundation
 
 /// GigaAM v3 (Russian, with punctuation) through sherpa-onnx.
 /// The model files live in one directory: encoder, decoder, joiner, tokens.
-final class GigaAMTranscriber {
+public final class GigaAMTranscriber {
     private let queue = DispatchQueue(label: "spelt.gigaam", qos: .userInitiated)
     private var recognizer: OpaquePointer?
 
     /// GigaAM is trained on short utterances; longer clips are cut at pauses.
-    static let maxChunkSeconds = 20.0
+    public static let maxChunkSeconds = 20.0
 
     deinit {
         if let recognizer { SherpaOnnxDestroyOfflineRecognizer(recognizer) }
     }
 
-    func unload() {
+    public func unload() {
         queue.sync {
             if let recognizer { SherpaOnnxDestroyOfflineRecognizer(recognizer) }
             recognizer = nil
         }
     }
 
-    func load(directory: URL, completion: @escaping (Result<Void, Error>) -> Void) {
+    public func load(directory: URL, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
         queue.async {
             if let old = self.recognizer {
                 SherpaOnnxDestroyOfflineRecognizer(old)
@@ -59,7 +59,7 @@ final class GigaAMTranscriber {
         }
     }
 
-    func transcribeSync(samples: [Float]) throws -> Transcription {
+    public func transcribeSync(samples: [Float]) throws -> Transcription {
         try queue.sync {
             let started = Date()
             let parts = try SpeechChunker.split(samples, maxSeconds: Self.maxChunkSeconds).map { try decode(Array(samples[$0])) }
@@ -88,8 +88,8 @@ final class GigaAMTranscriber {
 }
 
 /// Cuts long recordings into chunks at the quietest moments.
-enum SpeechChunker {
-    static func split(_ samples: [Float], maxSeconds: Double, rate: Int = 16_000) -> [Range<Int>] {
+public enum SpeechChunker {
+    public static func split(_ samples: [Float], maxSeconds: Double, rate: Int = 16_000) -> [Range<Int>] {
         let maxLength = Int(maxSeconds * Double(rate))
         guard samples.count > maxLength else { return [0..<samples.count] }
 

@@ -1,10 +1,11 @@
-import { ArrowLeft, AudioLines, CalendarDays, ListChecks, Plug, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ArrowLeft, AudioLines, CalendarDays, ListChecks, Mic, Plug, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { isMac } from '../lib/platform'
 import { product } from '../lib/product'
 import { useStore, type SettingsPage } from '../lib/store'
 import { AiPage } from './settings/AiPage'
 import { CalendarPage } from './settings/CalendarPage'
+import { DictationPage } from './settings/DictationPage'
 import { IntegrationsPage } from './settings/IntegrationsPage'
 import { PreferencesPage } from './settings/PreferencesPage'
 import { PAGES, pageVisible } from './settings/registry'
@@ -18,6 +19,7 @@ const ICONS: Record<SettingsPage, ReactNode> = {
   preferences: <SlidersHorizontal size={16} />,
   calendar: <CalendarDays size={16} />,
   transcription: <AudioLines size={16} />,
+  dictation: <Mic size={16} />,
   ai: <Sparkles size={16} />,
   integrations: <Plug size={16} />,
   setup: <ListChecks size={16} />
@@ -27,6 +29,7 @@ const CONTENT: Record<SettingsPage, () => ReactNode> = {
   preferences: PreferencesPage,
   calendar: CalendarPage,
   transcription: TranscriptionPage,
+  dictation: DictationPage,
   ai: AiPage,
   integrations: IntegrationsPage,
   setup: SetupPage

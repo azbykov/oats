@@ -16,7 +16,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "build:spelt": "./native/spelt/scripts/build-app.sh",
-    "build:native": "swift build -c release --package-path native/audio --product oats-audio && ./scripts/build-tcc.sh",
+    "build:native": "./native/spelt/scripts/fetch-deps.sh && swift build -c release --package-path native/audio --product oats-audio && ./scripts/build-tcc.sh",
     "dist:mac": "npm run build:native && npm run dist:mac -w oats",
     "dist:mac:rye": "npm run build:native && npm run dist:mac -w rye",
     "deps:win": "npm install --no-save --force sherpa-onnx-win-x64@1.13.8 @fugood/node-whisper-win32-x64@1.1.3 @fugood/node-whisper-win32-x64-vulkan@1.1.3",

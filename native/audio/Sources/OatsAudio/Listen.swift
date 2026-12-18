@@ -1,4 +1,5 @@
 import Foundation
+import SpeltCore
 import WhisperKit
 
 // Local streaming transcription with WhisperKit (MIT, CoreML on the Neural Engine).
@@ -12,6 +13,9 @@ import WhisperKit
 //            kind 1 audio: payload is 16 kHz mono Int16 LE PCM
 //            kind 2 reset: a new recording session starts at t = 0 for this channel
 //            kind 3 flush: the user stopped; finalise any open utterance
+//            kind 4 control: JSON. {type: "meeting", language, wordsChannels} changes the
+//                   meeting settings without reloading the model; {type: "dictation", …}
+//                   turns dictation on or off (Dictate.swift)
 // stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs}
 //          finals on channels listed in --words-channels also carry words:
 //          [{w, s, e}] (ms) so the app can split a line at speaker changes
@@ -218,11 +222,19 @@ struct Utterance: Sendable {
     let final: Bool
 }
 
-/// Finals are processed in order; only the newest partial per channel is kept.
+enum Job: Sendable {
+    case meeting(Utterance)
+    case dictation(DictationJob)
+}
+
+/// Dictations go first: someone is waiting with the cursor in a field. Then
+/// meeting finals in order; only the newest partial per channel is kept.
 actor Jobs {
+    private var dictations: [DictationJob] = []
     private var finals: [Utterance] = []
     private var partials: [UInt8: Utterance] = [:]
-    private(set) var closed = false
+    private var closed = false
+    private var waiter: CheckedContinuation<Void, Never>?
 
     func push(_ u: Utterance) {
         if u.final {
@@ -231,16 +243,75 @@ actor Jobs {
         } else {
             partials[u.channel] = u
         }
+        wake()
     }
 
-    func take() -> Utterance? {
-        if !finals.isEmpty { return finals.removeFirst() }
-        if let key = partials.keys.sorted().first { return partials.removeValue(forKey: key) }
-        return nil
+    func push(dictation job: DictationJob) {
+        dictations.append(job)
+        wake()
     }
 
-    func close() { closed = true }
-    var idle: Bool { finals.isEmpty && partials.isEmpty }
+    /// The next job, waiting for one; nil once closed and drained.
+    func next() async -> Job? {
+        while true {
+            if !dictations.isEmpty { return .dictation(dictations.removeFirst()) }
+            if !finals.isEmpty { return .meeting(finals.removeFirst()) }
+            if let key = partials.keys.sorted().first, let u = partials.removeValue(forKey: key) { return .meeting(u) }
+            if closed { return nil }
+            await withCheckedContinuation { waiter = $0 }
+        }
+    }
+
+    func close() {
+        closed = true
+        wake()
+    }
+
+    private func wake() {
+        waiter?.resume()
+        waiter = nil
+    }
+}
+
+/// Meeting language and word-timing channels; a control frame changes them.
+final class MeetingConfig: @unchecked Sendable {
+    private let lock = NSLock()
+    private var language: String?
+    private var wordChannels: Set<UInt8>
+
+    init(language: String?, wordChannels: Set<UInt8>) {
+        self.language = language
+        self.wordChannels = wordChannels
+    }
+
+    var current: (language: String?, wordChannels: Set<UInt8>) { lock.withLock { (language, wordChannels) } }
+
+    func set(language: String?, wordChannels: Set<UInt8>) {
+        lock.withLock {
+            self.language = language
+            self.wordChannels = wordChannels
+        }
+    }
+}
+
+/// "multi" or empty means: detect the language.
+func meetingLanguage(_ value: String?) -> String? {
+    value.flatMap { $0 == "multi" || $0.isEmpty ? nil : $0 }
+}
+
+func meetingOptions(language: String?, final: Bool, words: Bool) -> DecodingOptions {
+    var options = DecodingOptions(
+        language: language,
+        temperatureFallbackCount: final ? 2 : 0,
+        usePrefillPrompt: true,
+        detectLanguage: language == nil,
+        skipSpecialTokens: true,
+        withoutTimestamps: !words,
+        suppressBlank: true,
+        noSpeechThreshold: 0.6
+    )
+    options.wordTimestamps = words
+    return options
 }
 
 // Whisper's well-known hallucinations on silence or music.
@@ -288,68 +359,65 @@ func stdinFrames() -> AsyncStream<(kind: UInt8, channel: UInt8, payload: Data)> 
 func runListen(_ f: [String: String]) async throws {
     let variant = try requireFlag(f, "model")
     let base = URL(fileURLWithPath: try requireFlag(f, "models-dir"), isDirectory: true)
-    let language = f["language"].flatMap { $0 == "multi" || $0.isEmpty ? nil : $0 }
     // Word alignment costs extra decoder work, so only compute it where it's used.
-    let wordChannels = Set((f["words-channels"] ?? "").split(separator: ",").compactMap { UInt8($0) })
+    let meeting = MeetingConfig(
+        language: meetingLanguage(f["language"]),
+        wordChannels: Set((f["words-channels"] ?? "").split(separator: ",").compactMap { UInt8($0) })
+    )
 
     let whisper = try await makeWhisper(variant: variant, base: base, prewarm: false)
-    let finalOptions = DecodingOptions(
-        language: language,
-        temperatureFallbackCount: 2,
-        usePrefillPrompt: true,
-        detectLanguage: language == nil,
-        skipSpecialTokens: true,
-        withoutTimestamps: true,
-        suppressBlank: true,
-        noSpeechThreshold: 0.6
-    )
-    var wordOptions = finalOptions
-    wordOptions.withoutTimestamps = false
-    wordOptions.wordTimestamps = true
-    var partialOptions = finalOptions
-    partialOptions.temperatureFallbackCount = 0
-
     let jobs = Jobs()
+    let dictation = await MainActor.run { Dictation(modelsRoot: base, whisper: SharedWhisper(jobs: jobs)) }
     emit(["type": "ready", "model": variant])
 
     let worker = Task {
-        while true {
-            guard let u = await jobs.take() else {
-                if await jobs.closed { break }
-                try? await Task.sleep(for: .milliseconds(40))
-                continue
-            }
-            let results = (try? await whisper.transcribe(
-                audioArray: u.audio,
-                decodeOptions: !u.final ? partialOptions : wordChannels.contains(u.channel) ? wordOptions : finalOptions
-            )) ?? []
-            let text = clean(results.map(\.text).joined(separator: " "))
-            var event: [String: Any] = [
-                "type": u.final ? "final" : "partial",
-                "channel": Int(u.channel),
-                "text": text ?? "",
-                "startMs": u.startSample * 1000 / sampleRate,
-                "endMs": (u.startSample + u.audio.count) * 1000 / sampleRate,
-            ]
-            if let lang = results.first?.language { event["language"] = lang }
-            if u.final, text != nil, wordChannels.contains(u.channel) {
-                let offsetMs = u.startSample * 1000 / sampleRate
-                var words: [[String: Any]] = []
-                for segment in results.flatMap(\.segments) {
-                    for w in segment.words ?? [] {
-                        let start: Int = offsetMs + Int(w.start * 1000)
-                        let end: Int = offsetMs + Int(w.end * 1000)
-                        words.append(["w": w.word, "s": start, "e": end])
-                    }
+        while let job = await jobs.next() {
+            switch job {
+            case .dictation(let d):
+                do {
+                    d.done(.success(try await WhisperTranscriber.decode(whisper, samples: d.samples, language: d.language)))
+                } catch {
+                    d.done(.failure(error))
                 }
-                event["words"] = words
+            case .meeting(let u):
+                let (language, wordChannels) = meeting.current
+                let words = u.final && wordChannels.contains(u.channel)
+                let results = (try? await whisper.transcribe(
+                    audioArray: u.audio,
+                    decodeOptions: meetingOptions(language: language, final: u.final, words: words)
+                )) ?? []
+                let text = clean(results.map(\.text).joined(separator: " "))
+                var event: [String: Any] = [
+                    "type": u.final ? "final" : "partial",
+                    "channel": Int(u.channel),
+                    "text": text ?? "",
+                    "startMs": u.startSample * 1000 / sampleRate,
+                    "endMs": (u.startSample + u.audio.count) * 1000 / sampleRate,
+                ]
+                if let lang = results.first?.language { event["language"] = lang }
+                if words, text != nil {
+                    let offsetMs = u.startSample * 1000 / sampleRate
+                    var list: [[String: Any]] = []
+                    for segment in results.flatMap(\.segments) {
+                        for w in segment.words ?? [] {
+                            let start: Int = offsetMs + Int(w.start * 1000)
+                            let end: Int = offsetMs + Int(w.end * 1000)
+                            list.append(["w": w.word, "s": start, "e": end])
+                        }
+                    }
+                    event["words"] = list
+                }
+                if u.final || text != nil { emit(event) }
             }
-            if u.final || text != nil { emit(event) }
         }
     }
 
     var channels: [UInt8: Channel] = [:]
     for await (kind, id, payload) in stdinFrames() {
+        if kind == 4 {
+            await control(payload, meeting: meeting, dictation: dictation)
+            continue
+        }
         let channel = channels[id] ?? Channel(id: id)
         channels[id] = channel
         switch kind {
@@ -372,9 +440,39 @@ func runListen(_ f: [String: String]) async throws {
     }
 
     // stdin closed: finish what's queued, then exit.
+    await MainActor.run { dictation.configure(DictationConfig(enabled: false)) }
     for channel in channels.values {
         if let u = channel.flush() { await jobs.push(u) }
     }
     await jobs.close()
     await worker.value
+}
+
+private struct Control: Decodable {
+    let type: String
+    let language: String?
+    let wordsChannels: [UInt8]?
+    let path: String?
+}
+
+private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictation) async {
+    guard let message = try? JSONDecoder().decode(Control.self, from: payload) else {
+        emit(["type": "error", "message": "bad control frame"])
+        return
+    }
+    switch message.type {
+    case "meeting":
+        meeting.set(language: meetingLanguage(message.language), wordChannels: Set(message.wordsChannels ?? []))
+    case "dictation":
+        guard let config = try? JSONDecoder().decode(DictationConfig.self, from: payload) else {
+            emit(["type": "error", "message": "bad dictation settings"])
+            return
+        }
+        await MainActor.run { dictation.configure(config) }
+    case "dictation-file":
+        guard let path = message.path else { return }
+        await MainActor.run { dictation.transcribeFile(path) }
+    default:
+        break
+    }
 }

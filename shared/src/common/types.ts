@@ -365,7 +365,36 @@ export interface Settings {
   menuBarMeeting: boolean
   /** A small capsule at the screen's right edge while a note is transcribed and the app isn't in front. */
   liveIndicator: boolean
+  /** Hold a key, speak, and the text is typed where the cursor is (Apple Silicon). */
+  dictation: boolean
+  dictationKey: DictationKey
+  /** "auto" tells Russian from English for each dictation. */
+  dictationLanguage: 'auto' | 'ru' | 'en'
+  dictationSounds: boolean
 }
+
+/** The modifier held to dictate; same names as Spelt's (SpeltCore HoldKey). */
+export type DictationKey = 'rightOption' | 'rightCommand' | 'fn'
+
+/**
+ * Dictation as the settings page shows it. "starting": the Whisper model is loading;
+ * "loading": GigaAM and the language detector are; "missing": they need downloading.
+ */
+export interface DictationStatus {
+  /** Apple Silicon with the native audio helper; nowhere else for now. */
+  available: boolean
+  state: 'off' | 'starting' | 'loading' | 'ready' | 'missing' | 'downloading' | 'error'
+  progress?: number
+  message?: string
+  /** Accessibility is granted to the app: without it the key can't be watched or text typed. */
+  accessibility: boolean
+}
+
+/** What the dictation pill shows; sent by main to its window. */
+export type DictationPillView =
+  | { mode: 'recording'; locked: boolean }
+  | { mode: 'transcribing' }
+  | { mode: 'message'; text: string }
 
 export interface ChatMessage {
   role: 'user' | 'assistant'

@@ -1,69 +1,7 @@
-import CoreGraphics
 import Foundation
+import SpeltCore
 
-enum DictationLanguage: String, CaseIterable {
-    case auto, ru, en
-
-    var title: String {
-        switch self {
-        case .auto: return "Автоопределение"
-        case .ru: return "Русский"
-        case .en: return "English"
-        }
-    }
-}
-
-/// Which model recognises Russian.
-enum RussianEngine: String, CaseIterable {
-    case gigaam, whisper
-
-    var title: String {
-        switch self {
-        case .gigaam: return "GigaAM v3 (быстрее)"
-        case .whisper: return "Whisper"
-        }
-    }
-}
-
-/// The modifier key that is held to dictate.
-enum HoldKey: String, CaseIterable {
-    case rightOption, rightCommand, fn
-
-    var title: String {
-        switch self {
-        case .rightOption: return "Правый ⌥ Option"
-        case .rightCommand: return "Правый ⌘ Command"
-        case .fn: return "Fn / 🌐"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .rightOption: return "правый ⌥"
-        case .rightCommand: return "правый ⌘"
-        case .fn: return "Fn"
-        }
-    }
-
-    var keyCode: Int64 {
-        switch self {
-        case .rightOption: return 61
-        case .rightCommand: return 54
-        case .fn: return 63
-        }
-    }
-
-    /// Device-dependent bits tell the right modifier from the left one.
-    func isDown(_ flags: CGEventFlags) -> Bool {
-        switch self {
-        case .rightOption: return flags.rawValue & 0x40 != 0   // NX_DEVICERALTKEYMASK
-        case .rightCommand: return flags.rawValue & 0x10 != 0  // NX_DEVICERCMDKEYMASK
-        case .fn: return flags.contains(.maskSecondaryFn)
-        }
-    }
-}
-
-final class Settings {
+final class Settings: DictationSettings {
     static let shared = Settings()
     private let defaults = UserDefaults.standard
 

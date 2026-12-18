@@ -1,30 +1,30 @@
 import CryptoKit
 import Foundation
 
-struct ModelFile {
-    let name: String
-    let url: URL
-    let sha256: String
-    let bytes: Int64
+public struct ModelFile {
+    public let name: String
+    public let url: URL
+    public let sha256: String
+    public let bytes: Int64
 }
 
-struct ModelSpec {
-    let title: String
+public struct ModelSpec {
+    public let title: String
     /// Folder under the models root, or "" for the root itself.
-    let folder: String
-    let files: [ModelFile]
+    public let folder: String
+    public let files: [ModelFile]
 
-    var totalBytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
+    public var totalBytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
 }
 
-enum Models {
+public enum Models {
     /// GigaAM through sherpa-onnx. Whisper is not listed here: WhisperKit
     /// downloads it itself (see `WhisperModel`).
-    static let all = [gigaam]
+    public static let all = [gigaam]
 
     private static let gigaamBase = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/"
 
-    static let gigaam = ModelSpec(title: "GigaAM v3", folder: "sherpa/gigaam-v3-ru", files: [
+    public static let gigaam = ModelSpec(title: "GigaAM v3", folder: "sherpa/gigaam-v3-ru", files: [
         ModelFile(name: "tokens.txt", url: URL(string: gigaamBase + "tokens.txt")!,
                   sha256: "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7", bytes: 13_354),
         ModelFile(name: "decoder.onnx", url: URL(string: gigaamBase + "decoder.onnx")!,
@@ -36,11 +36,11 @@ enum Models {
     ])
 }
 
-enum ModelError: LocalizedError {
+public enum ModelError: LocalizedError {
     case checksum(String)
     case http(Int)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .checksum(let name): return "файл \(name) повреждён"
         case .http(let code): return "сервер ответил \(code)"
@@ -50,7 +50,7 @@ enum ModelError: LocalizedError {
 
 /// Finds models on disk and downloads the missing files, one at a time,
 /// checking each against its SHA-256.
-final class ModelManager: NSObject, URLSessionDownloadDelegate {
+public final class ModelManager: NSObject, URLSessionDownloadDelegate {
     private var queue: [(spec: ModelSpec, file: ModelFile)] = []
     private var current: (spec: ModelSpec, file: ModelFile)?
     private var totalBytes: Int64 = 0
@@ -62,17 +62,23 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
     /// The models folder Spelt shares with Oats (and Rye): Oats keeps
     /// WhisperKit models under models/ and sherpa-onnx ones under sherpa/, so a
     /// model downloaded by either app is there for the other.
-    let root: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    public let root: URL
+
+    public static let defaultRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Oats/models", isDirectory: true)
 
+    public init(root: URL = ModelManager.defaultRoot) {
+        self.root = root
+    }
+
     /// Before the shared folder Spelt (then called SayMyName) kept its own copies here.
-    static let legacyRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    public static let legacyRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("SayMyName/Models", isDirectory: true)
 
     /// Moves GigaAM from the old private folder into the shared one, once.
     /// The old whisper.cpp files (ggml-*.bin) are left alone: nothing reads
     /// them any more and the user may delete them.
-    func migrateLegacy() {
+    public func migrateLegacy() {
         let old = Self.legacyRoot.appendingPathComponent("gigaam-v3-ru", isDirectory: true)
         let new = directory(Models.gigaam)
         let fm = FileManager.default
@@ -85,20 +91,20 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    func directory(_ spec: ModelSpec) -> URL {
+    public func directory(_ spec: ModelSpec) -> URL {
         spec.folder.isEmpty ? root : root.appendingPathComponent(spec.folder, isDirectory: true)
     }
 
-    func url(_ spec: ModelSpec, _ file: ModelFile) -> URL {
+    public func url(_ spec: ModelSpec, _ file: ModelFile) -> URL {
         directory(spec).appendingPathComponent(file.name)
     }
 
     /// Cheap check: every file is there with the expected size.
-    func isPresent(_ spec: ModelSpec) -> Bool {
+    public func isPresent(_ spec: ModelSpec) -> Bool {
         spec.files.allSatisfy { size(of: url(spec, $0)) == $0.bytes }
     }
 
-    func download(_ specs: [ModelSpec], progress: @escaping (Double) -> Void,
+    public func download(_ specs: [ModelSpec], progress: @escaping (Double) -> Void,
                   completion: @escaping (Result<Void, Error>) -> Void) {
         guard session == nil else { return }
         queue = specs.flatMap { spec in
@@ -122,14 +128,14 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
         session?.downloadTask(with: item.file.url).resume()
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+    public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
         guard totalBytes > 0 else { return }
         progress?(Double(doneBytes + totalBytesWritten) / Double(totalBytes))
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+    public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // The temporary file disappears when this method returns: check and move it now.
         guard let (spec, file) = current else { return }
         do {
@@ -148,7 +154,7 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
             finish(.failure(error))
         } else if current != nil {
@@ -170,7 +176,7 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? -1
     }
 
-    static func sha256(of url: URL) throws -> String {
+    public static func sha256(of url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()

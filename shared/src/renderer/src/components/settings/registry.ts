@@ -31,6 +31,12 @@ export const PAGES: Page[] = [
   { id: 'preferences', label: 'Preferences', aliases: ['general', 'appearance'] },
   { id: 'calendar', label: 'Calendar', aliases: ['accounts', 'google', 'yandex', 'events'] },
   { id: 'transcription', label: 'Transcription', aliases: ['audio', 'speech', 'whisper', 'microphone'] },
+  {
+    id: 'dictation',
+    label: 'Dictation',
+    aliases: ['voice typing', 'hold to talk', 'speak', 'typing', 'spelt'],
+    visible: () => isMac
+  },
   { id: 'ai', label: 'AI', aliases: ['model', 'provider', 'claude', 'openai'] },
   { id: 'integrations', label: 'Integrations', aliases: ['notion', 'connectors'], visible: () => product.features.notion },
   { id: 'setup', label: 'Setup', aliases: ['permissions', 'status', 'checklist'] }
@@ -114,6 +120,12 @@ const SETTINGS = {
     page: 'transcription',
     aliases: ['microphone access', 'screen recording', 'privacy']
   },
+
+  // Dictation
+  dictation: { title: 'Dictation', page: 'dictation', aliases: ['voice typing', 'hold to talk', 'speak to type'] },
+  'dictation-key': { title: 'Key to hold', page: 'dictation', aliases: ['shortcut', 'option', 'fn', 'globe', 'hotkey'] },
+  'dictation-language': { title: 'Dictation language', page: 'dictation', aliases: ['russian', 'english', 'gigaam'] },
+  'dictation-sounds': { title: 'Sounds', page: 'dictation', aliases: ['beep', 'chime'] },
 
   // AI
   'ai-provider': { title: 'AI provider', page: 'ai', aliases: ['claude', 'openai', 'chatgpt', 'subscription'] },

@@ -3,17 +3,17 @@ import CoreGraphics
 
 /// Watches the hold key system-wide with a CGEvent tap.
 /// Needs the Accessibility permission; `start()` fails without it.
-final class HoldKeyMonitor {
-    var holdKey: HoldKey { didSet { isDown = false } }
+public final class HoldKeyMonitor {
+    public var holdKey: HoldKey { didSet { isDown = false } }
 
     /// Called with the event's own timestamp (seconds since boot), so press
     /// length is measured correctly even if the main thread was busy.
-    var onPress: ((TimeInterval) -> Void)?
-    var onRelease: ((TimeInterval) -> Void)?
+    public var onPress: ((TimeInterval) -> Void)?
+    public var onRelease: ((TimeInterval) -> Void)?
     /// Another key was pressed while the hold key is down (a shortcut, not dictation).
-    var onOtherKey: (() -> Void)?
+    public var onOtherKey: (() -> Void)?
     /// Esc pressed. Return true to swallow the event.
-    var onEscape: (() -> Bool)?
+    public var onEscape: (() -> Bool)?
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -25,14 +25,14 @@ final class HoldKeyMonitor {
         }
     }
 
-    init(holdKey: HoldKey) {
+    public init(holdKey: HoldKey) {
         self.holdKey = holdKey
     }
 
-    var isRunning: Bool { tap != nil }
+    public var isRunning: Bool { tap != nil }
 
     @discardableResult
-    func start() -> Bool {
+    public func start() -> Bool {
         guard tap == nil else { return true }
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, refcon in
@@ -55,6 +55,16 @@ final class HoldKeyMonitor {
         self.tap = tap
         self.source = source
         return true
+    }
+
+    /// Removes the tap; `start()` can add it again.
+    public func stop() {
+        isDown = false
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tap = nil
+        source = nil
     }
 
     /// An event tap can miss an event (e.g. while it is briefly disabled).

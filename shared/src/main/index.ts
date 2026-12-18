@@ -53,6 +53,7 @@ import {
   saveToNotion,
   setNotionParent
 } from './integrations'
+import { applyDictation, initDictation } from './dictation'
 import { initIndicator, previewIndicator, refreshIndicator, setIndicatorState } from './indicator'
 import { claimInstance, otherInstance } from './instance'
 import { activeMeetingApps, callMicInputs, followCallMic, setMeetingDetection, type MeetingHandlers } from './meetings'
@@ -323,6 +324,7 @@ function setupIpc() {
     if (data.settings.detectMeetings !== before.detectMeetings)
       setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
     if (data.settings.liveIndicator !== before.liveIndicator) refreshIndicator()
+    applyDictation()
   })
   ipcMain.handle('data:search', (_e, query: string) => searchNotes(query))
   ipcMain.handle('data:search-chats', (_e, query: string) => searchChats(query))
@@ -483,6 +485,7 @@ app.whenReady().then(async () => {
   started = true
   if (!features.cloudTranscription || data.settings.transcriptionProvider === 'whisper')
     asr.prewarmModel(data.settings.whisperModel)
+  initDictation({ settings: () => data.settings, theme: () => data.settings.theme })
   setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
   initSemantic((status) => {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('semantic:status', status)

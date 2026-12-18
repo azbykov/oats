@@ -214,16 +214,22 @@ SmartScreen на Windows и про `xattr -dr com.apple.quarantine` на Mac.
   - `listen` — потоковая локальная транскрипция на [WhisperKit](https://github.com/argmaxinc/WhisperKit) (MIT,
     CoreML/Neural Engine). Whisper не потоковый, поэтому каждый канал режется энергетическим VAD: пока человек говорит,
     раз в секунду идёт частичная расшифровка, после паузы ~0.7 с — финальная, с таймкодами слов. Модели — в
-    `~/Library/Application Support/Oats/models` (`prepare-asr` скачивает и компилирует их).
+    `~/Library/Application Support/Oats/models` (`prepare-asr` скачивает и компилирует их). Тот же процесс ведёт
+    диктовку (Apple Silicon): клавиши, запись, GigaAM и вставку берёт из `SpeltCore` (`native/spelt`), а Whisper —
+    уже загруженный для встреч, задачи диктовки идут вперёд очереди. Язык встречи и настройки диктовки приходят
+    управляющим кадром, без перезагрузки модели. `prepare-dictation` скачивает GigaAM и Whisper base. Рядом с
+    бинарником должны лежать `libsherpa-onnx-c-api.dylib` и `libonnxruntime.dylib` (`build:native` их скачивает,
+    сборка кладёт в Resources).
   - `diarize` / `embed` — разделение собеседников на [FluidAudio](https://github.com/FluidInference/FluidAudio)
     (Apache-2.0, pyannote/WeSpeaker в CoreML). Модели (~22 МБ) — в
     `~/Library/Application Support/FluidAudio`. Системный звук пишется во временный WAV 16 кГц, который удаляется
     сразу после диаризации; строки транскрипта режутся по смене говорящего по таймкодам слов.
   - `transcribe` — пакетная расшифровка записанного WAV (восстановление после сбоя); `watch-mic` — какие приложения
     пишут с микрофона (Core Audio process objects, macOS 14.2+).
-- `native/spelt` — Spelt, голосовой ввод в строке меню (отдельное Swift-приложение, бывший SayMyName): удерживаешь
-  клавишу, говоришь, текст вставляется в активное поле. Модели — те же, что у `oats-audio`, в
-  `~/Library/Application Support/Oats/models`. Подробности — в `native/spelt/README.md`.
+- `native/spelt` — голосовой ввод: удерживаешь клавишу, говоришь, текст вставляется в активное поле. Библиотека
+  `SpeltCore` — сам движок; из неё собираются и отдельное приложение Spelt в строке меню (бывший SayMyName), и
+  диктовка в Oats (`oats-audio listen`, настройки — Settings → Dictation, плашка — `main/dictation.ts`). Модели —
+  те же, что у `oats-audio`, в `~/Library/Application Support/Oats/models`. Подробности — в `native/spelt/README.md`.
 - Захват звука (как в Notion): системный звук — Chromium-фича `MacCatapLoopbackAudioForScreenShare` (Core Audio Tap),
   аудио-only `getDisplayMedia` без захвата экрана; микрофон — сырой, с `echoCancellation: "all"`, который вычитает всё,
   что играет Mac, поэтому собеседники из динамиков не попадают в «Me».

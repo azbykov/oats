@@ -30,7 +30,7 @@ export type Route =
   /** `setting` scrolls to that row (an id from the settings registry) and marks it. */
   | { view: 'settings'; tab?: SettingsPage; setting?: string }
 
-export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'ai' | 'integrations' | 'setup'
+export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'dictation' | 'ai' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
 

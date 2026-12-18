@@ -1,15 +1,15 @@
 import CoreAudio
 import Foundation
 
-struct InputDevice: Equatable {
-    let id: AudioDeviceID
-    let uid: String
-    let name: String
+public struct InputDevice: Equatable {
+    public let id: AudioDeviceID
+    public let uid: String
+    public let name: String
 }
 
 /// Lists microphones through CoreAudio.
-enum AudioDevices {
-    static func inputDevices() -> [InputDevice] {
+public enum AudioDevices {
+    public static func inputDevices() -> [InputDevice] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -29,7 +29,7 @@ enum AudioDevices {
         }
     }
 
-    static func deviceID(forUID uid: String) -> AudioDeviceID? {
+    public static func deviceID(forUID uid: String) -> AudioDeviceID? {
         inputDevices().first { $0.uid == uid }?.id
     }
 

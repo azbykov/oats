@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SpeltCore
 
 // Command-line self test, no UI:
 //   Spelt --transcribe <audio file> [auto|ru|en] [gigaam|whisper]
@@ -19,29 +20,30 @@ if let index = arguments.firstIndex(of: "--transcribe"), arguments.count > index
     guard Models.all.allSatisfy(models.isPresent), WhisperModel.all.allSatisfy({ $0.isPresent(root: models.root) }) else {
         fail("Models not found in \(models.root.path); start the app once to download them")
     }
-    let router = SpeechRouter()
+    let whisper = WhisperTranscriber()
+    let router = SpeechRouter(whisper: whisper)
     let group = DispatchGroup()
     let loadStart = Date()
-    var loadError: Error?
+    let loadError = FailureBox()
     group.enter()
-    router.whisper.load(.turbo, root: models.root) { result in
-        if case .failure(let error) = result { loadError = error }
+    whisper.load(.turbo, root: models.root) { result in
+        if case .failure(let error) = result { loadError.set(error) }
         group.leave()
     }
     group.wait()
     group.enter()
     router.detector.load(.base, root: models.root) { result in
-        if case .failure(let error) = result { loadError = error }
+        if case .failure(let error) = result { loadError.set(error) }
         group.leave()
     }
     group.wait()
     group.enter()
     router.gigaam.load(directory: models.directory(Models.gigaam)) { result in
-        if case .failure(let error) = result { loadError = error }
+        if case .failure(let error) = result { loadError.set(error) }
         group.leave()
     }
     group.wait()
-    if let loadError { fail(loadError.localizedDescription) }
+    if let error = loadError.error { fail(error.localizedDescription) }
     print("models loaded in \(Int(Date().timeIntervalSince(loadStart) * 1000)) ms")
 
     do {

@@ -2,6 +2,10 @@ import AppKit
 import AVFoundation
 import ApplicationServices
 import ServiceManagement
+import SpeltCore
+import os
+
+let log = Logger(subsystem: "app.spelt.desktop", category: "app")
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     enum EngineState: Equatable {
@@ -13,7 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let settings = Settings.shared
     private let models = ModelManager()
-    private let router = SpeechRouter()
+    private let whisper = WhisperTranscriber()
+    private lazy var router = SpeechRouter(whisper: whisper)
     private let recorder = AudioRecorder()
     private let pill = PillController()
     private lazy var keys = HoldKeyMonitor(holdKey: settings.holdKey)
@@ -31,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = DictationController(
-            recorder: recorder, router: router, pill: pill, settings: settings,
+            recorder: recorder, router: router, ui: pill, settings: settings,
             isEngineReady: { [weak self] in self?.engineState == .ready })
         controller.onStateChange = { [weak self] _ in self?.updateIcon() }
 
@@ -142,20 +147,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         engineState = .loading
         let started = Date()
         let group = DispatchGroup()
-        let lock = NSLock()
-        var failure: Error?
-        let record: (Result<Void, Error>) -> Void = { result in
-            if case .failure(let error) = result { lock.withLock { failure = error } }
+        let failure = FailureBox()
+        let record: @Sendable (Result<Void, Error>) -> Void = { result in
+            if case .failure(let error) = result { failure.set(error) }
             group.leave()
         }
         group.enter()
-        router.whisper.load(.turbo, root: models.root, completion: record)
+        whisper.load(.turbo, root: models.root, completion: record)
         group.enter()
         router.detector.load(.base, root: models.root, completion: record)
         group.enter()
         router.gigaam.load(directory: models.directory(Models.gigaam), completion: record)
         group.notify(queue: .main) { [weak self] in
-            if let failure = lock.withLock({ failure }) {
+            if let failure = failure.error {
                 self?.engineState = .failed(failure.localizedDescription)
             } else {
                 log.notice("models ready in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
@@ -349,4 +353,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openMicrophoneSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
     }
+}
+
+/// The first load error, set from the loaders' queues.
+final class FailureBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Error?
+    func set(_ error: Error) { lock.withLock { if value == nil { value = error } } }
+    var error: Error? { lock.withLock { value } }
 }

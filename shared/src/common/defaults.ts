@@ -26,5 +26,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredMeetingApps: [],
   showSoloEvents: true,
   menuBarMeeting: false,
-  liveIndicator: true
+  liveIndicator: true,
+  dictation: false,
+  dictationKey: 'rightOption',
+  dictationLanguage: 'auto',
+  dictationSounds: true
 }

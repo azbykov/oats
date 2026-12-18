@@ -1,11 +1,11 @@
 import Foundation
 
-enum TranscriberError: LocalizedError {
+public enum TranscriberError: LocalizedError {
     case modelNotLoaded
     case loadFailed(String)
     case decodeFailed(Int32)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .modelNotLoaded: return "Модель не загружена"
         case .loadFailed(let path): return "Не удалось загрузить модель: \(path)"
@@ -14,37 +14,55 @@ enum TranscriberError: LocalizedError {
     }
 }
 
-struct Transcription {
-    let text: String
-    let language: String?
-    let engine: String
-    let milliseconds: Int
+public struct Transcription: Sendable {
+    public let text: String
+    public let language: String?
+    public let engine: String
+    public let milliseconds: Int
+
+    public init(text: String, language: String?, engine: String, milliseconds: Int) {
+        self.text = text
+        self.language = language
+        self.engine = engine
+        self.milliseconds = milliseconds
+    }
+}
+
+/// Whatever runs Whisper for SpeechRouter. Spelt owns a WhisperTranscriber;
+/// Oats hands its dictations to the pipeline that already transcribes meetings,
+/// so the big model is loaded once. Blocks the caller.
+public protocol WhisperDecoding: AnyObject {
+    func transcribeSync(samples: [Float], language: DictationLanguage) throws -> Transcription
 }
 
 /// Picks the engine per dictation: GigaAM for Russian, Whisper for English.
 /// In "auto" mode a small Whisper first decides which of the two languages it is.
-final class SpeechRouter {
-    let whisper = WhisperTranscriber()
-    let detector = WhisperTranscriber()
-    let gigaam = GigaAMTranscriber()
+public final class SpeechRouter {
+    public let whisper: WhisperDecoding
+    public let detector = WhisperTranscriber()
+    public let gigaam = GigaAMTranscriber()
+
+    public init(whisper: WhisperDecoding) {
+        self.whisper = whisper
+    }
 
     private let queue = DispatchQueue(label: "spelt.router", qos: .userInitiated)
 
     /// The small model sometimes hears short Russian phrases as English, so
     /// English must win clearly: its share (see `englishShareSync`) above this.
-    static var englishThreshold: Float = 0.75
+    public static var englishThreshold: Float = 0.75
 
     /// Last detector output, for logs and the self test.
-    private(set) var lastEnglishShare: Float?
+    public private(set) var lastEnglishShare: Float?
 
-    func transcribe(samples: [Float], language: DictationLanguage, russianEngine: RussianEngine,
-                    completion: @escaping (Result<Transcription, Error>) -> Void) {
+    public func transcribe(samples: [Float], language: DictationLanguage, russianEngine: RussianEngine,
+                    completion: @escaping @Sendable (Result<Transcription, Error>) -> Void) {
         queue.async {
             completion(Result { try self.transcribeSync(samples: samples, language: language, russianEngine: russianEngine) })
         }
     }
 
-    func transcribeSync(samples: [Float], language: DictationLanguage, russianEngine: RussianEngine) throws -> Transcription {
+    public func transcribeSync(samples: [Float], language: DictationLanguage, russianEngine: RussianEngine) throws -> Transcription {
         let started = Date()
         var resolved = language
         if language == .auto {
@@ -63,8 +81,8 @@ final class SpeechRouter {
         return Transcription(text: result.text, language: result.language, engine: result.engine, milliseconds: ms)
     }
 
-    func unload() {
-        whisper.unload()
+    public func unload() {
+        (whisper as? WhisperTranscriber)?.unload()
         detector.unload()
         gigaam.unload()
     }

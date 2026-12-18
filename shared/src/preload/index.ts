@@ -6,6 +6,8 @@ import type {
   AsrEvent,
   AppData,
   DataOp,
+  DictationPillView,
+  DictationStatus,
   CalendarResult,
   ChatRequest,
   CliModel,
@@ -33,6 +35,7 @@ import type {
   RecoveredSegment,
   SemanticHit,
   SemanticStatus,
+  Theme,
   UpdateState,
   WhisperModel
 } from '../common/types'
@@ -80,6 +83,15 @@ const api = {
     ipcRenderer.send('asr:frame', kind, channel, pcm),
   onWhisperEvent: (cb: (event: AsrEvent) => void) => on('asr:event', cb),
   nativeAudioAvailable: (): Promise<boolean> => ipcRenderer.invoke('native:available'),
+  // Dictation (main/dictation.ts): its state for settings, and the pill window's view.
+  getDictationStatus: (): Promise<DictationStatus> => ipcRenderer.invoke('dictation:status'),
+  onDictationStatus: (cb: (status: DictationStatus) => void) => on('dictation:status', cb),
+  downloadDictationModels: () => ipcRenderer.send('dictation:download'),
+  allowDictationAccessibility: () => ipcRenderer.send('dictation:accessibility'),
+  previewDictationPill: () => ipcRenderer.send('dictation:preview'),
+  getDictationPill: (): Promise<(DictationPillView & { theme: Theme }) | null> => ipcRenderer.invoke('dictation-pill:get'),
+  onDictationPill: (cb: (view: DictationPillView & { theme: Theme }) => void) => on('dictation-pill:view', cb),
+  onDictationLevel: (cb: (level: number) => void) => on('dictation-pill:level', cb),
   beginRecording: (meta: RecordingMeta) => ipcRenderer.send('rec:begin', meta),
   appendRecording: (id: string, pcm: ArrayBuffer) => ipcRenderer.send('rec:chunk', id, pcm),
   finishRecording: (id: string): Promise<void> => ipcRenderer.invoke('rec:finish', id),

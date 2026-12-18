@@ -1,7 +1,7 @@
 import Foundation
 
 /// Post-processing of raw Whisper output.
-enum TextCleanup {
+public enum TextCleanup {
     /// Phrases Whisper is known to invent on silence or noise (it learned them
     /// from subtitle credits). If the whole result is one of these, drop it.
     private static let hallucinations: [String] = [
@@ -26,7 +26,7 @@ enum TextCleanup {
         "Продолжение следует...",
     ]
 
-    static func clean(_ raw: String) -> String {
+    public static func clean(_ raw: String) -> String {
         var text = raw
         // Non-speech annotations: [музыка], [BLANK_AUDIO], (music), *laughs*.
         text = text.replacingOccurrences(of: #"\[[^\]]*\]"#, with: " ", options: .regularExpression)
@@ -43,7 +43,7 @@ enum TextCleanup {
         return text
     }
 
-    static func isHallucination(_ text: String) -> Bool {
+    public static func isHallucination(_ text: String) -> Bool {
         let normalized = text.lowercased()
             .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
             .replacingOccurrences(of: #"[.!?…]+$"#, with: "", options: .regularExpression)
@@ -52,7 +52,7 @@ enum TextCleanup {
 
     /// Adds a leading space when the cursor sits right after a word, so
     /// consecutive dictations don't glue together.
-    static func joined(_ text: String, after previous: Character?) -> String {
+    public static func joined(_ text: String, after previous: Character?) -> String {
         guard let previous, !text.isEmpty else { return text }
         if previous.isWhitespace || "([{«\"'“/-".contains(previous) { return text }
         if let first = text.first, ".,!?;:)]}»…".contains(first) { return text }

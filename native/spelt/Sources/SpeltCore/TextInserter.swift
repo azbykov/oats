@@ -3,8 +3,8 @@ import ApplicationServices
 
 /// Puts text into whatever field has focus: through the pasteboard and a
 /// synthetic ⌘V, then gives the user's clipboard back.
-enum TextInserter {
-    static func insert(_ text: String) {
+public enum TextInserter {
+    public static func insert(_ text: String) {
         let pasteboard = NSPasteboard.general
         let saved = snapshot(pasteboard)
 
@@ -51,7 +51,7 @@ enum TextInserter {
 
     /// The character just before the caret in the focused field, if the app
     /// exposes it through Accessibility. Used only to decide on a leading space.
-    static func characterBeforeCaret() -> Character? {
+    public static func characterBeforeCaret() -> Character? {
         let system = AXUIElementCreateSystemWide()
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,

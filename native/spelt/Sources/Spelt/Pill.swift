@@ -1,4 +1,5 @@
 import AppKit
+import SpeltCore
 import SwiftUI
 
 final class PillModel: ObservableObject {
@@ -136,4 +137,12 @@ final class PillController {
         let size = panel.frame.size
         panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + 18))
     }
+}
+
+/// SpeltCore drives the pill through DictationUI.
+extension PillController: DictationUI {
+    func showRecording(locked: Bool) { show(.recording(locked: locked)) }
+    func showTranscribing() { show(.transcribing) }
+    func hide() { hide(after: 0) }
+    func level(_ value: Float) { model.push(level: value) }
 }

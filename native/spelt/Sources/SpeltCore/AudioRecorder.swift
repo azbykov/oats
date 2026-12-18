@@ -2,11 +2,11 @@ import AVFoundation
 import CoreAudio
 import Foundation
 
-enum AudioError: LocalizedError {
+public enum AudioError: LocalizedError {
     case noInput
     case converter
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .noInput: return "Микрофон недоступен"
         case .converter: return "Не удалось настроить формат звука"
@@ -15,21 +15,23 @@ enum AudioError: LocalizedError {
 }
 
 /// 16 kHz mono Float32: the format whisper.cpp expects.
-let whisperFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+public let whisperFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
 
 /// Records the microphone into memory, resampled to 16 kHz mono.
-final class AudioRecorder {
+public final class AudioRecorder {
     /// Normalised loudness 0...1, called on the main thread ~40 times a second.
-    var onLevel: ((Float) -> Void)?
+    public var onLevel: ((Float) -> Void)?
 
     private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
     private var samples: [Float] = []
     private let lock = NSLock()
 
-    private(set) var isRecording = false
+    public private(set) var isRecording = false
 
-    func start(deviceUID: String?) throws {
+    public init() {}
+
+    public func start(deviceUID: String?) throws {
         stopEngine()
         lock.withLock { samples.removeAll(keepingCapacity: true) }
 
@@ -58,7 +60,7 @@ final class AudioRecorder {
     }
 
     /// Stops recording and returns everything captured so far.
-    func stop() -> [Float] {
+    public func stop() -> [Float] {
         stopEngine()
         return lock.withLock {
             let out = samples
@@ -110,8 +112,8 @@ final class AudioRecorder {
     }
 }
 
-enum AudioMath {
-    static func rms(_ samples: [Float]) -> Float {
+public enum AudioMath {
+    public static func rms(_ samples: [Float]) -> Float {
         guard !samples.isEmpty else { return 0 }
         var sum: Float = 0
         for s in samples { sum += s * s }
@@ -120,7 +122,7 @@ enum AudioMath {
 
     /// Loudest 100 ms window: a better "was anything said" signal than the
     /// overall RMS, which a long pause can pull down.
-    static func peakWindowRMS(_ samples: [Float], window: Int = 1_600) -> Float {
+    public static func peakWindowRMS(_ samples: [Float], window: Int = 1_600) -> Float {
         guard samples.count > window else { return rms(samples) }
         var best: Float = 0
         var i = 0
@@ -134,7 +136,7 @@ enum AudioMath {
     }
 
     /// Reads any audio file and converts it to 16 kHz mono (used by the self test).
-    static func loadFile(_ url: URL) throws -> [Float] {
+    public static func loadFile(_ url: URL) throws -> [Float] {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else {
