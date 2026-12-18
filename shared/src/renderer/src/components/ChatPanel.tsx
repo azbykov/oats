@@ -298,7 +298,8 @@ export function ChatInput({
               </button>
             ))}
           {answering ? (
-            <IconButton label="Stop" className="size-8! rounded-full bg-fill-soft" onClick={answering.stop}>
+            // rounded-full! because IconButton's own rounded-lg comes later in the CSS and would win.
+            <IconButton label="Stop" className="size-8! rounded-full! bg-fill-soft" onClick={answering.stop}>
               <Square size={9} fill="currentColor" />
             </IconButton>
           ) : (

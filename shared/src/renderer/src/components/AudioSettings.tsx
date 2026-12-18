@@ -57,7 +57,7 @@ export function AudioMenu({ live }: { live: boolean }) {
     <Popover
       side="top"
       trigger={({ open, toggle }) => (
-        <IconButton label="Audio settings" className={`size-8 rounded-full ${open ? 'bg-fill-soft' : ''}`} onClick={toggle}>
+        <IconButton label="Audio settings" className={`size-8 rounded-full! ${open ? 'bg-fill-soft' : ''}`} onClick={toggle}>
           <ChevronUp size={14} />
         </IconButton>
       )}
