@@ -174,14 +174,16 @@ public final class DictationController: @unchecked Sendable {
                     log.notice("decoded in \(transcription.milliseconds) ms, lang \(transcription.language ?? "?", privacy: .public), engine \(transcription.engine, privacy: .public)")
                     let clean = TextCleanup.clean(transcription.text)
                     let app = FrontApp.current()
-                    let text = clean.isEmpty ? "" : self.settings.rules.apply(clean, category: app.category)
-                    log.notice("raw \(transcription.text.count) chars, typed \(text.count) chars, into \(app.bundleID ?? "?", privacy: .public) (\(app.category.rawValue, privacy: .public))")
+                    // A password goes in as heard: a style or a dictionary term would change it.
+                    let text = clean.isEmpty || app.secure ? clean : self.settings.rules.apply(clean, category: app.category)
+                    log.notice("raw \(transcription.text.count) chars, typed \(text.count) chars, into \(app.bundleID ?? "?", privacy: .public) (\(app.category.rawValue, privacy: .public))\(app.secure ? ", password field" : "", privacy: .public)")
                     guard !text.isEmpty else {
                         self.ui.flash("Ничего не распознано")
                         return
                     }
                     self.ui.hide()
-                    self.lastText = text
+                    // Nothing typed into a password field is kept, not even for "copy the last dictation".
+                    if !app.secure { self.lastText = text }
                     TextInserter.insert(TextCleanup.joined(text, after: TextInserter.characterBeforeCaret()))
                     self.onText?(Dictated(text: text, transcription: transcription, app: app, audioSeconds: seconds))
                 case .failure(let error):

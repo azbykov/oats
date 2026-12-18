@@ -139,7 +139,8 @@ function onEvent(e: Record<string, unknown>) {
       if (pill && !pill.isDestroyed()) pill.webContents.send('dictation-pill:level', Number(e.level))
       return
     case 'dictation-text':
-      if (e.inserted !== false) record(e).catch((err) => console.error('Could not save the dictation', err))
+      // Nothing typed into a password field is kept (the sidecar doesn't even send the text).
+      if (e.inserted !== false && e.secure !== true) record(e).catch((err) => console.error('Could not save the dictation', err))
       return
   }
 }

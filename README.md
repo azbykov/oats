@@ -228,9 +228,10 @@ SmartScreen на Windows и про `xattr -dr com.apple.quarantine` на Mac.
     пишут с микрофона (Core Audio process objects, macOS 14.2+).
 - `native/spelt` — голосовой ввод: удерживаешь клавишу, говоришь, текст вставляется в активное поле. Библиотека
   `SpeltCore` — сам движок; из неё собираются и отдельное приложение Spelt в строке меню (бывший SayMyName), и
-  диктовка в Oats (`oats-audio listen`, настройки — Settings → Dictation, плашка — `main/dictation.ts`). Словарь,
+  диктовка в Oats (`oats-audio listen`, настройки — Settings → Typing (Spelt), плашка — `main/dictation.ts`). Словарь,
   замены и стили для каждого вида приложений применяет ядро перед вставкой; история того, что надиктовано, лежит в
-  зашифрованной базе (таблица `dictations`), звук не хранится. Модели —
+  зашифрованной базе (таблица `dictations`), звук не хранится. Надиктованное в поле для пароля вставляется без
+  правил и нигде не остаётся. Модели —
   те же, что у `oats-audio`, в `~/Library/Application Support/Oats/models`. Подробности — в `native/spelt/README.md`.
 - Захват звука (как в Notion): системный звук — Chromium-фича `MacCatapLoopbackAudioForScreenShare` (Core Audio Tap),
   аудио-only `getDisplayMedia` без захвата экрана; микрофон — сырой, с `echoCancellation: "all"`, который вычитает всё,

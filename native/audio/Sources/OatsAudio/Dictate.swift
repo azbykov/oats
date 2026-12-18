@@ -16,6 +16,7 @@ import WhisperKit
 //          {type: "dictation-ui", ui: recording | transcribing | hide | flash, locked?, text?, seconds?}
 //          {type: "dictation-level", level}
 //          {type: "dictation-text", text, engine, language, ms, audioMs, app, appId, category}
+//          or {type: "dictation-text", secure: true} after typing into a password field
 //
 // Self test: {type: "dictation-file", path, appId?} recognises a file the way a dictation
 // would be (same settings, same queue, the rules for that app) and reports dictation-text,
@@ -153,6 +154,11 @@ final class Dictation {
                 recorder: recorder, router: router, ui: ui, settings: settings,
                 isEngineReady: { [weak self] in self?.loaded ?? false })
             controller.onText = { d in
+                // Typed into a password field: say only that it happened, without the text or the app.
+                guard !d.app.secure else {
+                    emit(["type": "dictation-text", "secure": true])
+                    return
+                }
                 emit(["type": "dictation-text", "text": d.text, "engine": d.transcription.engine,
                       "language": d.transcription.language ?? "", "ms": d.transcription.milliseconds,
                       "audioMs": Int(d.audioSeconds * 1000), "app": d.app.name ?? "", "appId": d.app.bundleID ?? "",

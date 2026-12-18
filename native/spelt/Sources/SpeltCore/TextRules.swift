@@ -198,18 +198,60 @@ public struct FrontApp: Sendable, Equatable {
     public let name: String?
     public let bundleID: String?
     public let category: AppCategory
+    /// The cursor is in a password field: what is typed there is never kept or passed on.
+    public let secure: Bool
 
-    public init(name: String?, bundleID: String?, category: AppCategory) {
+    public init(name: String?, bundleID: String?, category: AppCategory, secure: Bool = false) {
         self.name = name
         self.bundleID = bundleID
         self.category = category
+        self.secure = secure
     }
 
     public static func current() -> FrontApp {
         let app = NSWorkspace.shared.frontmostApplication
         let id = app?.bundleIdentifier
         let title = AppCategory.isBrowser(id) ? app.flatMap { windowTitle(pid: $0.processIdentifier) } : nil
-        return FrontApp(name: app?.localizedName, bundleID: id, category: AppCategory.of(bundleID: id, windowTitle: title))
+        return FrontApp(name: app?.localizedName, bundleID: id, category: AppCategory.of(bundleID: id, windowTitle: title),
+                        secure: focusedFieldIsSecure(pid: app?.processIdentifier))
+    }
+
+    /// The cursor is in a password field. Two signs, either is enough:
+    /// - the app holds secure input: password fields turn it on, in AppKit, Safari and Chrome
+    ///   alike. Only the front app's own counts, because Terminal's Secure Keyboard Entry keeps
+    ///   it on for Terminal everywhere;
+    /// - the focused element is an AXSecureTextField, as its role (AppKit) or subrole (web
+    ///   pages), for fields that don't turn secure input on. Chrome only shows web pages to
+    ///   Accessibility for screen readers, so there the first sign does the work.
+    static func focusedFieldIsSecure(pid: pid_t?) -> Bool {
+        if let pid, secureInputHolder() == pid { return true }
+        return focusedElementIsSecure(pid: pid)
+    }
+
+    /// The process that has secure input on, if any.
+    static func secureInputHolder() -> pid_t? {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              let pid = session["kCGSSessionSecureInputPID"] as? Int else { return nil }
+        return pid_t(pid)
+    }
+
+    /// The app is asked, not the system-wide element: Safari doesn't answer the latter for web
+    /// content.
+    static func focusedElementIsSecure(pid: pid_t?) -> Bool {
+        let root = pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(root, 0.25)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(root, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        let element = focused as! AXUIElement
+        for attribute in [kAXRoleAttribute, kAXSubroleAttribute] {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+               value as? String == kAXSecureTextFieldSubrole {
+                return true
+            }
+        }
+        return false
     }
 
     private static func windowTitle(pid: pid_t) -> String? {
@@ -226,7 +268,7 @@ public struct FrontApp: Sendable, Equatable {
     }
 }
 
-/// One dictation that was typed: what Oats keeps in its history.
+/// One dictation that was typed: what Oats keeps in its history, unless it went into a password field.
 public struct Dictated: Sendable {
     public let text: String
     public let transcription: Transcription
