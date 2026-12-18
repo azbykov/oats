@@ -162,6 +162,8 @@ export interface Note {
   folderIds: string[]
   attendees: Attendee[]
   calendarEventId?: string
+  /** The recurring series of that calendar event (`CalendarEvent.seriesId`), kept for folder rules. */
+  seriesId?: string
   /** Template picked when the note was started (e.g. from the meeting card). */
   templateId?: string
   createdAt: string
@@ -173,6 +175,20 @@ export interface Folder {
   id: string
   name: string
   icon?: string
+  createdAt: string
+  /** Recurring meetings whose new notes are added to this folder by themselves. */
+  seriesRules?: SeriesRule[]
+  /** Series the user said no to adding here: the question isn't asked again. */
+  declinedSeries?: string[]
+}
+
+/** "Put the next meetings of this series into the folder." */
+export interface SeriesRule {
+  seriesId: string
+  /** The meeting's title when the rule was made, for the list of rules. */
+  title: string
+  /** Calendar event ids of meetings the user took out of the folder: the rule leaves them alone. */
+  skip: string[]
   createdAt: string
 }
 
@@ -208,6 +224,8 @@ export interface CalendarEvent {
   allDay?: boolean
   /** Colour of the calendar the event comes from (connected accounts only). */
   color?: string
+  /** Shared by every occurrence of a recurring meeting (its iCalendar UID); absent for one-off events. */
+  seriesId?: string
 }
 
 /** Events from every calendar source; a failing source is reported without hiding the others. */

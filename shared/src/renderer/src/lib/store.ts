@@ -17,6 +17,7 @@ import type {
 } from '../../../common/types'
 import { changes } from './persist'
 import { product } from './product'
+import { ruleFolders, seriesOf, shouldOffer, withDeclined, withoutRule, withRule, withSkip } from './series'
 
 export type Route =
   | { view: 'home' }
@@ -84,6 +85,8 @@ interface State {
   meetingApps: MeetingApp[]
   /** Answers being written, by chat id. */
   chatStreams: Record<string, ChatStream>
+  /** A note of a recurring meeting just went into a folder: ask whether the next meetings go there too. */
+  seriesOffer: SeriesOffer | null
 
   load: () => Promise<void>
   /** `replace` swaps the current page instead of stacking it (a new chat turning into the saved one). */
@@ -112,6 +115,9 @@ interface State {
   renameFolder: (id: string, name: string) => void
   deleteFolder: (id: string) => void
   toggleNoteFolder: (noteId: string, folderId: string) => void
+  /** "Put the next meetings here?": yes makes the rule, no stops asking for this series and folder. */
+  answerSeriesOffer: (yes: boolean) => void
+  removeSeriesRule: (folderId: string, seriesId: string) => void
 
   createChat: (init: Pick<Chat, 'title' | 'scope' | 'noteId' | 'folderId'>) => Chat
   /** Changes the chat itself (title, refs, model), not its messages. */
@@ -135,6 +141,12 @@ interface State {
   trackEnhancing: (delta: 1 | -1) => void
   setDiarizing: (noteId: string, state: State['diarizing'][string] | null) => void
   setMeetingApps: (apps: MeetingApp[]) => void
+}
+
+export interface SeriesOffer {
+  noteId: string
+  folderId: string
+  seriesId: string
 }
 
 export const uid = () => crypto.randomUUID()
@@ -172,6 +184,7 @@ export const useStore = create<State>((set, get) => {
     diarizing: {},
     meetingApps: [],
     chatStreams: {},
+    seriesOffer: null,
 
     load: async () => {
       const [data, accounts, integrations] = await Promise.all([
@@ -221,7 +234,13 @@ export const useStore = create<State>((set, get) => {
     createNoteFromEvent: (event) => {
       const existing = get().data?.notes.find((n) => n.calendarEventId === event.id && !n.deletedAt)
       if (existing) return existing
-      return get().createNote({ title: event.title, attendees: event.attendees, calendarEventId: event.id })
+      return get().createNote({
+        title: event.title,
+        attendees: event.attendees,
+        calendarEventId: event.id,
+        ...(event.seriesId && { seriesId: event.seriesId }),
+        folderIds: ruleFolders(get().data?.folders ?? [], event)
+      })
     },
     updateNote: (id, patch) => mapNote(id, (n) => ({ ...n, ...patch, updatedAt: now() })),
     deleteNote: (id) =>
@@ -265,19 +284,63 @@ export const useStore = create<State>((set, get) => {
     },
     renameFolder: (id, name) =>
       mutate((d) => ({ ...d, folders: d.folders.map((f) => (f.id === id ? { ...f, name } : f)) })),
-    deleteFolder: (id) =>
+    deleteFolder: (id) => {
+      // Its series rules go with it.
       mutate((d) => ({
         ...d,
         folders: d.folders.filter((f) => f.id !== id),
         notes: d.notes.map((n) => ({ ...n, folderIds: n.folderIds.filter((f) => f !== id) }))
-      })),
-    toggleNoteFolder: (noteId, folderId) =>
-      mapNote(noteId, (n) => ({
-        ...n,
-        folderIds: n.folderIds.includes(folderId)
-          ? n.folderIds.filter((f) => f !== folderId)
-          : [...n.folderIds, folderId]
-      })),
+      }))
+      if (get().seriesOffer?.folderId === id) set({ seriesOffer: null })
+    },
+    toggleNoteFolder: (noteId, folderId) => {
+      const d = get().data
+      const note = d?.notes.find((n) => n.id === noteId)
+      const folder = d?.folders.find((f) => f.id === folderId)
+      if (!d || !note || !folder) return
+      const adding = !note.folderIds.includes(folderId)
+      const seriesId = seriesOf(note, d.notes, get().events)
+      mutate((d) => ({
+        ...d,
+        notes: d.notes.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                // Kept on the note, so the series is known after the event leaves the calendar window.
+                ...(seriesId && { seriesId }),
+                folderIds: adding ? [...n.folderIds, folderId] : n.folderIds.filter((f) => f !== folderId)
+              }
+            : n
+        ),
+        // Taken out by hand, the meeting stays out: the folder's rule for its series skips it.
+        folders:
+          seriesId && note.calendarEventId
+            ? d.folders.map((f) => (f.id === folderId ? withSkip(f, seriesId, note.calendarEventId!, !adding) : f))
+            : d.folders
+      }))
+      if (adding && seriesId && shouldOffer(folder, seriesId)) set({ seriesOffer: { noteId, folderId, seriesId } })
+      else if (!adding && get().seriesOffer?.noteId === noteId && get().seriesOffer?.folderId === folderId) {
+        set({ seriesOffer: null })
+      }
+    },
+    answerSeriesOffer: (yes) => {
+      const offer = get().seriesOffer
+      if (!offer) return
+      set({ seriesOffer: null })
+      const note = get().data?.notes.find((n) => n.id === offer.noteId)
+      mutate((d) => ({
+        ...d,
+        folders: d.folders.map((f) =>
+          f.id !== offer.folderId
+            ? f
+            : yes
+              ? withRule(f, offer.seriesId, note?.title.trim() || 'Untitled meeting', now())
+              : withDeclined(f, offer.seriesId)
+        )
+      }))
+    },
+    removeSeriesRule: (folderId, seriesId) =>
+      mutate((d) => ({ ...d, folders: d.folders.map((f) => (f.id === folderId ? withoutRule(f, seriesId) : f)) })),
 
     createChat: (init) => {
       const chat: Chat = { id: uid(), messages: [], refs: {}, createdAt: now(), updatedAt: now(), ...init }

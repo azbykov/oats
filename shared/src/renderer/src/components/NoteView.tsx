@@ -12,6 +12,7 @@ import {
   Minimize2,
   MoreHorizontal,
   RefreshCw,
+  Repeat,
   Sparkles,
   Trash2,
   Upload,
@@ -27,6 +28,7 @@ import { dayLabel, fullDate, noteTitle, timeLabel, transcriptText } from '../lib
 import { htmlToMarkdown, markAuthorship, markdownToHtml } from '../lib/markdown'
 import { isMac } from '../lib/platform'
 import { stopTranscription } from '../lib/transcription'
+import { ruleFor } from '../lib/series'
 import { uid, useNote, useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
 import { FindField } from './FindField'
@@ -95,6 +97,28 @@ function FolderPicker({ note }: { note: Note }) {
         </>
       )}
     </Popover>
+  )
+}
+
+/** "Put the next meetings of this series here?" right after a note of a recurring meeting went into a folder. */
+function SeriesOfferBar({ note }: { note: Note }) {
+  const offer = useStore((s) => (s.seriesOffer?.noteId === note.id ? s.seriesOffer : null))
+  const folder = useStore((s) => (offer ? s.data!.folders.find((f) => f.id === offer.folderId) : undefined))
+  const answer = useStore((s) => s.answerSeriesOffer)
+  if (!offer || !folder) return null
+  return (
+    <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+      <Repeat size={14} className="shrink-0 text-ink-tertiary" />
+      <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+        Put the next meetings of this series into <span className="font-medium text-ink-primary">{folder.name}</span> too?
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => answer(false)}>
+        No
+      </Button>
+      <Button variant="soft" size="sm" onClick={() => answer(true)}>
+        Yes
+      </Button>
+    </div>
   )
 }
 
@@ -506,13 +530,16 @@ export function NoteView({ id }: { id: string }) {
             <AttendeesChip note={note} />
             {note.folderIds.map((fid) => {
               const f = useStore.getState().data!.folders.find((x) => x.id === fid)
+              // The folder takes this series by itself: its rule is why the note is here.
+              const byRule = f && note.seriesId && ruleFor(f, note.seriesId)
               return f ? (
                 <Chip key={fid} onClick={() => navigate({ view: 'folder', id: fid })}>
-                  <Folder size={13} /> {f.name}
+                  {byRule ? <Repeat size={13} /> : <Folder size={13} />} {f.name}
                 </Chip>
               ) : null
             })}
           </div>
+          <SeriesOfferBar note={note} />
 
           {(note.panels.length > 0 || generating || findOpen) && (
             <div className="mb-5 flex items-center justify-between gap-2">

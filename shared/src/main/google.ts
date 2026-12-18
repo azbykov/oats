@@ -15,6 +15,8 @@ const NO_CALENDAR_SCOPE =
 interface GoogleEvent {
   id: string
   iCalUID?: string
+  /** Set on every occurrence of a recurring event (with singleEvents=true). */
+  recurringEventId?: string
   status?: string
   summary?: string
   description?: string
@@ -56,7 +58,9 @@ function toEvent(e: GoogleEvent): CalendarEvent | null {
     url:
       e.hangoutLink ??
       e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ??
-      meetingLink(`${e.location ?? ''} ${e.description ?? ''}`)
+      meetingLink(`${e.location ?? ''} ${e.description ?? ''}`),
+    // The UID, as an ICS feed of the same calendar gives it, so rules match either source.
+    ...(e.recurringEventId ? { seriesId: e.iCalUID ?? e.recurringEventId } : {})
   }
 }
 

@@ -13,6 +13,7 @@ import type {
   NoteRecord,
   Panel,
   Recipe,
+  SeriesRule,
   Settings,
   Template,
   TranscriptSegment
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS notes (
   speakers TEXT,
   recorded_ms INTEGER,
   calendar_event_id TEXT,
+  series_id TEXT,
   template_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -63,7 +65,9 @@ CREATE TABLE IF NOT EXISTS folders (
   position INTEGER NOT NULL,
   name TEXT NOT NULL,
   icon TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  series_rules TEXT,
+  declined_series TEXT
 );
 
 -- No foreign key to folders: the renderer drops a deleted folder from its notes itself.
@@ -214,6 +218,20 @@ CREATE INDEX IF NOT EXISTS dictations_created ON dictations (created_at DESC);
 type Db = Database.Database
 let db: Db | undefined
 
+/** Columns added after a table was first created: CREATE TABLE IF NOT EXISTS leaves older files without them. */
+const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
+  ['notes', 'series_id', 'TEXT'],
+  ['folders', 'series_rules', 'TEXT'],
+  ['folders', 'declined_series', 'TEXT']
+]
+
+function addMissingColumns(d: Db) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const columns = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    if (!columns.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+}
+
 /**
  * Opens the database in the given userData folder. A file that can't be opened is left
  * exactly as it is and the error goes back to the main process: this is the only copy of
@@ -337,6 +355,7 @@ function open() {
   try {
     d.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
     d.exec(SCHEMA)
+    addMissingColumns(d)
     db = d
     if (encrypted) putMeta('encrypted-at', encrypted)
     importLegacyJson(d)
@@ -386,12 +405,12 @@ function putNote(n: NoteRecord) {
   const d = open()
   d.prepare(
     `INSERT INTO notes (id, title, notes_html, notes_markdown, attendees, speakers, recorded_ms, calendar_event_id,
-       template_id, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       series_id, template_id, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, notes_html = excluded.notes_html,
        notes_markdown = excluded.notes_markdown, attendees = excluded.attendees, speakers = excluded.speakers,
        recorded_ms = excluded.recorded_ms, calendar_event_id = excluded.calendar_event_id,
-       template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
+       series_id = excluded.series_id, template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
        deleted_at = excluded.deleted_at`
   ).run(
     n.id,
@@ -402,6 +421,7 @@ function putNote(n: NoteRecord) {
     json(n.speakers),
     val(n.recordedMs),
     val(n.calendarEventId),
+    val(n.seriesId),
     val(n.templateId),
     n.createdAt,
     n.updatedAt,
@@ -439,10 +459,13 @@ function putFolders(folders: Folder[]) {
     JSON.stringify(folders.map((f) => f.id))
   )
   const upsert = d.prepare(
-    `INSERT INTO folders (id, position, name, icon, created_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET position = excluded.position, name = excluded.name, icon = excluded.icon`
+    `INSERT INTO folders (id, position, name, icon, created_at, series_rules, declined_series) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET position = excluded.position, name = excluded.name, icon = excluded.icon,
+       series_rules = excluded.series_rules, declined_series = excluded.declined_series`
   )
-  folders.forEach((f, i) => upsert.run(f.id, i, f.name, val(f.icon), f.createdAt))
+  folders.forEach((f, i) =>
+    upsert.run(f.id, i, f.name, val(f.icon), f.createdAt, json(f.seriesRules), json(f.declinedSeries))
+  )
 }
 
 function putList(table: 'templates' | 'recipes', items: (Template | Recipe)[]) {
@@ -630,6 +653,7 @@ function loadData(): AppData {
       folderIds: folderIds.get(id) ?? [],
       attendees: parse(r.attendees, []),
       ...(r.calendar_event_id != null && { calendarEventId: r.calendar_event_id as string }),
+      ...(r.series_id != null && { seriesId: r.series_id as string }),
       ...(r.template_id != null && { templateId: r.template_id as string }),
       createdAt: r.created_at as string,
       updatedAt: r.updated_at as string,
@@ -640,7 +664,9 @@ function loadData(): AppData {
     id: r.id as string,
     name: r.name as string,
     ...(r.icon != null && { icon: r.icon as string }),
-    createdAt: r.created_at as string
+    createdAt: r.created_at as string,
+    ...(r.series_rules != null && { seriesRules: parse<SeriesRule[]>(r.series_rules, []) }),
+    ...(r.declined_series != null && { declinedSeries: parse<string[]>(r.declined_series, []) })
   }))
 
   const messages = new Map<string, ChatTurn[]>()
