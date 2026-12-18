@@ -647,7 +647,13 @@ describe('folders, templates and recipes', () => {
       seriesRules: [{ seriesId: 'uid-1', title: 'Design review', skip: ['uid-1:1767600000000'], createdAt: '2026-01-02T09:00:00.000Z' }],
       declinedSeries: ['uid-2']
     }
-    const note = { ...record('a'), folderIds: ['f'], calendarEventId: 'uid-1:1767700000000', seriesId: 'uid-1' }
+    const note = {
+      ...record('a'),
+      folderIds: ['f'],
+      calendarEventId: 'uid-1:1767700000000',
+      seriesId: 'uid-1',
+      dismissedFolderSuggestions: ['g']
+    }
     let store = await launch()
     await store.applyOps([
       { type: 'folders', folders: [folder] },
@@ -657,6 +663,7 @@ describe('folders, templates and recipes', () => {
     const data = await store.loadData()
     expect(data.folders).toEqual([folder])
     expect(data.notes[0].seriesId).toBe('uid-1')
+    expect(data.notes[0].dismissedFolderSuggestions).toEqual(['g'])
 
     // A rule turned off: the column is emptied, not left with the old list.
     await store.applyOps([{ type: 'folders', folders: [{ ...folder, seriesRules: [] }] }])
@@ -673,7 +680,8 @@ describe('folders, templates and recipes', () => {
     await store.closeSilo()
     const d = peek()
     d.exec(
-      'ALTER TABLE notes DROP COLUMN series_id; ALTER TABLE folders DROP COLUMN series_rules; ALTER TABLE folders DROP COLUMN declined_series;'
+      'ALTER TABLE notes DROP COLUMN series_id; ALTER TABLE notes DROP COLUMN dismissed_folders;' +
+        ' ALTER TABLE folders DROP COLUMN series_rules; ALTER TABLE folders DROP COLUMN declined_series;'
     )
     d.close()
 

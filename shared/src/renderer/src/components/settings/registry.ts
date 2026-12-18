@@ -59,6 +59,11 @@ const SETTINGS = {
     page: 'preferences',
     aliases: ['calls', 'zoom', 'meet', 'teams', 'meeting card', 'notifications']
   },
+  'suggest-folders': {
+    title: 'Suggest folders',
+    page: 'preferences',
+    aliases: ['folders', 'sort notes', 'organize', 'recurring meetings', 'series']
+  },
   'live-indicator': {
     title: product.strings.liveIndicator,
     page: 'preferences',

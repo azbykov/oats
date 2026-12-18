@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS notes (
   recorded_ms INTEGER,
   calendar_event_id TEXT,
   series_id TEXT,
+  dismissed_folders TEXT,
   template_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -221,6 +222,7 @@ let db: Db | undefined
 /** Columns added after a table was first created: CREATE TABLE IF NOT EXISTS leaves older files without them. */
 const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
   ['notes', 'series_id', 'TEXT'],
+  ['notes', 'dismissed_folders', 'TEXT'],
   ['folders', 'series_rules', 'TEXT'],
   ['folders', 'declined_series', 'TEXT']
 ]
@@ -405,12 +407,12 @@ function putNote(n: NoteRecord) {
   const d = open()
   d.prepare(
     `INSERT INTO notes (id, title, notes_html, notes_markdown, attendees, speakers, recorded_ms, calendar_event_id,
-       series_id, template_id, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       series_id, dismissed_folders, template_id, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, notes_html = excluded.notes_html,
        notes_markdown = excluded.notes_markdown, attendees = excluded.attendees, speakers = excluded.speakers,
        recorded_ms = excluded.recorded_ms, calendar_event_id = excluded.calendar_event_id,
-       series_id = excluded.series_id, template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
+       series_id = excluded.series_id, dismissed_folders = excluded.dismissed_folders, template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
        deleted_at = excluded.deleted_at`
   ).run(
     n.id,
@@ -422,6 +424,7 @@ function putNote(n: NoteRecord) {
     val(n.recordedMs),
     val(n.calendarEventId),
     val(n.seriesId),
+    json(n.dismissedFolderSuggestions),
     val(n.templateId),
     n.createdAt,
     n.updatedAt,
@@ -654,6 +657,7 @@ function loadData(): AppData {
       attendees: parse(r.attendees, []),
       ...(r.calendar_event_id != null && { calendarEventId: r.calendar_event_id as string }),
       ...(r.series_id != null && { seriesId: r.series_id as string }),
+      ...(r.dismissed_folders != null && { dismissedFolderSuggestions: parse<string[]>(r.dismissed_folders, []) }),
       ...(r.template_id != null && { templateId: r.template_id as string }),
       createdAt: r.created_at as string,
       updatedAt: r.updated_at as string,

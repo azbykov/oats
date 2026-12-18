@@ -17,7 +17,7 @@ import type {
 } from '../../../common/types'
 import { changes } from './persist'
 import { product } from './product'
-import { ruleFolders, seriesOf, shouldOffer, withDeclined, withoutRule, withRule, withSkip } from './series'
+import { eventSeriesPart, ruleFolders, seriesOf, shouldOffer, withDeclined, withoutRule, withRule, withSkip } from './series'
 
 export type Route =
   | { view: 'home' }
@@ -117,6 +117,12 @@ interface State {
   toggleNoteFolder: (noteId: string, folderId: string) => void
   /** "Put the next meetings here?": yes makes the rule, no stops asking for this series and folder. */
   answerSeriesOffer: (yes: boolean) => void
+  /** The note won't be suggested this folder again. */
+  dismissFolderSuggestion: (noteId: string, folderId: string) => void
+  /** A folder for a recurring meeting: every note of the series goes in, and so will the next ones. */
+  createSeriesFolder: (seriesId: string, name: string) => Folder
+  /** No folder for this series, and no more offers of one. */
+  declineSeriesFolder: (seriesId: string) => void
   removeSeriesRule: (folderId: string, seriesId: string) => void
 
   createChat: (init: Pick<Chat, 'title' | 'scope' | 'noteId' | 'folderId'>) => Chat
@@ -308,7 +314,11 @@ export const useStore = create<State>((set, get) => {
                 ...n,
                 // Kept on the note, so the series is known after the event leaves the calendar window.
                 ...(seriesId && { seriesId }),
-                folderIds: adding ? [...n.folderIds, folderId] : n.folderIds.filter((f) => f !== folderId)
+                folderIds: adding ? [...n.folderIds, folderId] : n.folderIds.filter((f) => f !== folderId),
+                // Taken out by hand: not suggested back. Put in by hand: a past "no" to it no longer stands.
+                dismissedFolderSuggestions: adding
+                  ? n.dismissedFolderSuggestions?.filter((f) => f !== folderId)
+                  : [...(n.dismissedFolderSuggestions ?? []).filter((f) => f !== folderId), folderId]
               }
             : n
         ),
@@ -338,6 +348,29 @@ export const useStore = create<State>((set, get) => {
               : withDeclined(f, offer.seriesId)
         )
       }))
+    },
+    dismissFolderSuggestion: (noteId, folderId) =>
+      mapNote(noteId, (n) =>
+        n.dismissedFolderSuggestions?.includes(folderId)
+          ? n
+          : { ...n, dismissedFolderSuggestions: [...(n.dismissedFolderSuggestions ?? []), folderId] }
+      ),
+    createSeriesFolder: (seriesId, name) => {
+      const folder = withRule({ id: uid(), name, createdAt: now() }, seriesId, name, now())
+      const inSeries = (n: Note) =>
+        !n.deletedAt && (n.seriesId === seriesId || (!!n.calendarEventId && eventSeriesPart(n.calendarEventId) === seriesId))
+      mutate((d) => ({
+        ...d,
+        folders: [...d.folders, folder],
+        notes: d.notes.map((n) =>
+          inSeries(n) ? { ...n, seriesId, folderIds: [...n.folderIds, folder.id] } : n
+        )
+      }))
+      return folder
+    },
+    declineSeriesFolder: (seriesId) => {
+      const declined = get().data?.settings.declinedSeriesFolders ?? []
+      if (!declined.includes(seriesId)) get().updateSettings({ declinedSeriesFolders: [...declined, seriesId] })
     },
     removeSeriesRule: (folderId, seriesId) =>
       mutate((d) => ({ ...d, folders: d.folders.map((f) => (f.id === folderId ? withoutRule(f, seriesId) : f)) })),

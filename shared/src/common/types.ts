@@ -164,6 +164,8 @@ export interface Note {
   calendarEventId?: string
   /** The recurring series of that calendar event (`CalendarEvent.seriesId`), kept for folder rules. */
   seriesId?: string
+  /** Folders the user won't have this note in: suggestions turned down, or taken out of by hand. */
+  dismissedFolderSuggestions?: string[]
   /** Template picked when the note was started (e.g. from the meeting card). */
   templateId?: string
   createdAt: string
@@ -399,6 +401,10 @@ export interface Settings {
   dictationReplacements: DictationReplacement[]
   /** Capital letters and punctuation for each kind of app. */
   dictationStyles: Record<DictationAppKind, DictationStyle>
+  /** A note in no folder suggests one from past notes: same series, same title, the same people. */
+  suggestFolders: boolean
+  /** Recurring meetings the user said no to a folder of their own for. */
+  declinedSeriesFolders: string[]
 }
 
 /** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
