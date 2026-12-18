@@ -4,6 +4,7 @@ import type { DictationKey, DictationStatus, Settings } from '../../../../common
 import { useStore } from '../../lib/store'
 import { Button } from '../ui'
 import { Card, GroupTitle, Row, Select, SettingsPage, Switch } from './kit'
+import { DictationDemo } from './DictationDemo'
 
 // Dictation: hold a key, speak, and the text is typed where the cursor is, in any app.
 // Main runs it (main/dictation.ts); this page turns it on and shows what it still needs.
@@ -50,6 +51,10 @@ export function DictationPage() {
       title="Dictation"
       description={`Hold ${key}, speak, and let go: the text is typed where the cursor is, in any app. Tap it twice to keep talking hands-free, tap once more to stop. Esc cancels. Speech is recognised on this Mac and never leaves it.`}
     >
+      <Card>
+        <DictationDemo dictationKey={settings.dictationKey} language={settings.dictationLanguage} />
+      </Card>
+
       <Card>
         <Row
           setting="dictation"

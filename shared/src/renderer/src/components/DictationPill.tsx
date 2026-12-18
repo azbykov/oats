@@ -26,21 +26,28 @@ export function DictationPill() {
 
   return (
     <div className="flex h-full w-full items-center justify-center select-none">
-      <div className="flex h-10 animate-[indicator-in_160ms_ease-out] items-center gap-2.5 rounded-full border border-hairline bg-surface-elevated px-4 text-[13px] text-ink-primary shadow-[0_4px_20px_rgba(0,0,0,0.16)]">
-        {view.mode === 'recording' && (
-          <>
-            <DancingBars active level={level} />
-            <span className="text-ink-secondary">{view.locked ? 'Listening · tap to stop' : 'Listening'}</span>
-          </>
-        )}
-        {view.mode === 'transcribing' && (
-          <>
-            <GrainSpinner className="size-4 text-ink-tertiary" />
-            <span className="text-ink-secondary">Transcribing…</span>
-          </>
-        )}
-        {view.mode === 'message' && <span className="text-ink-secondary">{view.text}</span>}
-      </div>
+      <PillBody view={view} level={level} />
+    </div>
+  )
+}
+
+/** The capsule itself, also played by the demo on the Dictation settings page. */
+export function PillBody({ view, level }: { view: DictationPillView; level: number }) {
+  return (
+    <div className="dictation-pill flex h-10 animate-[dictation-pill-in_180ms_ease-out] items-center gap-2.5 rounded-full border border-hairline bg-surface-elevated px-4 text-[13px] text-ink-primary shadow-[0_4px_20px_rgba(0,0,0,0.16)]">
+      {view.mode === 'recording' && (
+        <>
+          <DancingBars active level={level} />
+          <span className="text-ink-secondary">{view.locked ? 'Listening · tap to stop' : 'Listening'}</span>
+        </>
+      )}
+      {view.mode === 'transcribing' && (
+        <>
+          <GrainSpinner className="size-4 text-ink-tertiary" />
+          <span className="text-ink-secondary">Transcribing…</span>
+        </>
+      )}
+      {view.mode === 'message' && <span className="text-ink-secondary">{view.text}</span>}
     </div>
   )
 }
