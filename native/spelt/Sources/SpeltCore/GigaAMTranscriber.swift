@@ -3,7 +3,8 @@ import Foundation
 
 /// GigaAM v3 (Russian, with punctuation) through sherpa-onnx.
 /// The model files live in one directory: encoder, decoder, joiner, tokens.
-public final class GigaAMTranscriber {
+/// Sendable because every use of the recognizer goes through `queue`.
+public final class GigaAMTranscriber: @unchecked Sendable {
     private let queue = DispatchQueue(label: "spelt.gigaam", qos: .userInitiated)
     private var recognizer: OpaquePointer?
 
@@ -25,40 +26,45 @@ public final class GigaAMTranscriber {
 
     public func load(directory: URL, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
         queue.async {
-            if let old = self.recognizer {
-                SherpaOnnxDestroyOfflineRecognizer(old)
-                self.recognizer = nil
-            }
-            // The config holds C strings; keep them alive until the recognizer is built.
-            let strings = [
-                directory.appendingPathComponent("encoder.int8.onnx").path,
-                directory.appendingPathComponent("decoder.onnx").path,
-                directory.appendingPathComponent("joiner.onnx").path,
-                directory.appendingPathComponent("tokens.txt").path,
-                "cpu", "nemo_transducer", "greedy_search",
-            ].map { strdup($0)! }
-            defer { strings.forEach { free($0) } }
-
-            var config = SherpaOnnxOfflineRecognizerConfig()
-            config.feat_config.sample_rate = 16_000
-            config.model_config.transducer.encoder = UnsafePointer(strings[0])
-            config.model_config.transducer.decoder = UnsafePointer(strings[1])
-            config.model_config.transducer.joiner = UnsafePointer(strings[2])
-            config.model_config.tokens = UnsafePointer(strings[3])
-            config.model_config.provider = UnsafePointer(strings[4])
-            config.model_config.model_type = UnsafePointer(strings[5])
-            config.model_config.num_threads = Int32(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
-            config.decoding_method = UnsafePointer(strings[6])
-
-            guard let recognizer = SherpaOnnxCreateOfflineRecognizer(&config) else {
-                completion(.failure(TranscriberError.loadFailed(directory.path)))
-                return
-            }
-            self.recognizer = recognizer
-            // Warm-up: the first run allocates ONNX Runtime buffers.
-            _ = try? self.decode([Float](repeating: 0, count: 16_000))
-            completion(.success(()))
+            completion(Result { try self.loadNow(directory: directory) })
         }
+    }
+
+    /// On `queue`. Kept out of the closure above: Swift 6.3 crashed type-checking it inline.
+    private func loadNow(directory: URL) throws {
+        if let old = recognizer {
+            SherpaOnnxDestroyOfflineRecognizer(old)
+            recognizer = nil
+        }
+        // The config holds C strings; keep them alive until the recognizer is built.
+        let paths: [String] = [
+            directory.appendingPathComponent("encoder.int8.onnx").path,
+            directory.appendingPathComponent("decoder.onnx").path,
+            directory.appendingPathComponent("joiner.onnx").path,
+            directory.appendingPathComponent("tokens.txt").path,
+            "cpu", "nemo_transducer", "greedy_search",
+        ]
+        let strings: [UnsafeMutablePointer<CChar>] = paths.map { strdup($0)! }
+        defer { strings.forEach { free($0) } }
+
+        var config = SherpaOnnxOfflineRecognizerConfig()
+        config.feat_config.sample_rate = 16_000
+        config.model_config.transducer.encoder = UnsafePointer(strings[0])
+        config.model_config.transducer.decoder = UnsafePointer(strings[1])
+        config.model_config.transducer.joiner = UnsafePointer(strings[2])
+        config.model_config.tokens = UnsafePointer(strings[3])
+        config.model_config.provider = UnsafePointer(strings[4])
+        config.model_config.model_type = UnsafePointer(strings[5])
+        let threads = max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
+        config.model_config.num_threads = Int32(threads)
+        config.decoding_method = UnsafePointer(strings[6])
+
+        guard let created = SherpaOnnxCreateOfflineRecognizer(&config) else {
+            throw TranscriberError.loadFailed(directory.path)
+        }
+        recognizer = created
+        // Warm-up: the first run allocates ONNX Runtime buffers.
+        _ = try? decode([Float](repeating: 0, count: 16_000))
     }
 
     public func transcribeSync(samples: [Float]) throws -> Transcription {
