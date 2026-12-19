@@ -16,6 +16,6 @@ if (process.platform !== 'win32') {
   console.warn('build-winput: not on Windows, skipped; this installer will have no dictation.')
   process.exit(0)
 }
-execFileSync('npx', ['-y', 'node-gyp@11.2.0', 'rebuild', '--arch=x64'], { cwd: dir, stdio: 'inherit', shell: true })
+execFileSync('npx', ['-y', 'node-gyp@12.1.0', 'rebuild', '--arch=x64'], { cwd: dir, stdio: 'inherit', shell: true })
 if (!existsSync(out)) throw new Error(`build-winput: ${out} was not built`)
 console.log(`build-winput: ${out}`)
