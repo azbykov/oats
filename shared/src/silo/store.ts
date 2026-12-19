@@ -7,6 +7,7 @@ import type {
   ChatRecord,
   ChatTurn,
   DataOp,
+  DictationEntry,
   Folder,
   Note,
   NoteRecord,
@@ -194,6 +195,20 @@ END;
 CREATE TRIGGER IF NOT EXISTS segments_fts_delete AFTER DELETE ON transcript_segments BEGIN
   INSERT INTO segments_fts (segments_fts, rowid, text) VALUES ('delete', old.seq, old.text);
 END;
+
+-- What was dictated into other apps (main/dictation.ts): the text as typed, kept as long as the
+-- user chose. No audio.
+CREATE TABLE IF NOT EXISTS dictations (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  language TEXT,
+  engine TEXT,
+  audio_ms INTEGER,
+  app TEXT,
+  app_id TEXT
+);
+CREATE INDEX IF NOT EXISTS dictations_created ON dictations (created_at DESC);
 `
 
 type Db = Database.Database
@@ -799,6 +814,40 @@ function importLegacyJson(d: Db) {
   renameSync(legacyFile(), `${legacyFile()}.bak`)
 }
 
+function addDictation(e: DictationEntry) {
+  open()
+    .prepare(
+      'INSERT OR REPLACE INTO dictations (id, created_at, text, language, engine, audio_ms, app, app_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(e.id, e.createdAt, e.text, val(e.language), val(e.engine), val(e.audioMs), val(e.app), val(e.appId))
+}
+
+function listDictations(limit = 1000): DictationEntry[] {
+  const rows = open()
+    .prepare('SELECT * FROM dictations ORDER BY created_at DESC LIMIT ?')
+    .all(limit) as Record<string, string | number | null>[]
+  return rows.map((r) => ({
+    id: r.id as string,
+    createdAt: r.created_at as string,
+    text: r.text as string,
+    language: (r.language as string) ?? undefined,
+    engine: (r.engine as string) ?? undefined,
+    audioMs: (r.audio_ms as number) ?? undefined,
+    app: (r.app as string) ?? undefined,
+    appId: (r.app_id as string) ?? undefined
+  }))
+}
+
+function deleteDictations(ids?: string[]) {
+  const d = open()
+  if (!ids) d.exec('DELETE FROM dictations')
+  else transaction(() => ids.forEach((id) => d.prepare('DELETE FROM dictations WHERE id = ?').run(id)))
+}
+
+function pruneDictations(before: string) {
+  open().prepare('DELETE FROM dictations WHERE created_at < ?').run(before)
+}
+
 function closeStore() {
   db?.close()
   db = undefined
@@ -822,5 +871,9 @@ export const api: SiloApi = {
   chunkHash,
   saveChunks,
   loadChunks,
-  clearChunks
+  clearChunks,
+  addDictation,
+  listDictations,
+  deleteDictations,
+  pruneDictations
 }

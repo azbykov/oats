@@ -1,4 +1,4 @@
-import { Cloud, Cpu, HardDrive, Languages, Mic, ShieldCheck, Speaker, Users } from 'lucide-react'
+import { AudioLines, Cloud, Cpu, HardDrive, Languages, Mic, ShieldCheck, Speaker, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Settings } from '../../../../common/types'
 import { isMac, thisComputer } from '../../lib/platform'
@@ -6,7 +6,7 @@ import { product } from '../../lib/product'
 import { useStore } from '../../lib/store'
 import { MicrophoneSelect } from '../AudioSettings'
 import { PermissionsList } from '../Permissions'
-import { ExtLink, input, LANGUAGES, select, WhisperModels } from './controls'
+import { ExtLink, input, LANGUAGES, RussianEngines, select, WhisperModels } from './controls'
 import { Card, GroupTitle, Row, Select, SettingsPage, Switch, useVisible } from './kit'
 
 export function TranscriptionPage() {
@@ -45,8 +45,8 @@ export function TranscriptionPage() {
           icon={<Cpu size={16} />}
           description={
             isMac
-              ? 'Runs offline on the Neural Engine; no audio leaves your Mac. large-v3 turbo is the most accurate, especially for Russian; smaller models are faster and lighter.'
-              : 'Runs offline with whisper.cpp, on the graphics card when it can; no audio leaves your PC. small keeps up live on any PC; large-v3 turbo is the most accurate, especially for Russian, but needs a fast computer.'
+              ? 'Runs offline on the Neural Engine; no audio leaves your Mac. large-v3 turbo is the most accurate; smaller models are faster and lighter. For meetings in Russian, GigaAM is more accurate still: pick Русский below.'
+              : 'Runs offline with whisper.cpp, on the graphics card when it can; no audio leaves your PC. small keeps up live on any PC; large-v3 turbo is the most accurate but needs a fast computer. For meetings in Russian, GigaAM is more accurate still: pick Русский below.'
           }
           below={<WhisperModels selected={settings.whisperModel} onSelect={set('whisperModel')} />}
         />
@@ -73,6 +73,14 @@ export function TranscriptionPage() {
         <Row setting="language" icon={<Languages size={16} />} description="The language spoken in your meetings.">
           <Select value={settings.language} options={LANGUAGES} onChange={set('language')} />
         </Row>
+        {visible('russian-engine') && (
+          <Row
+            setting="russian-engine"
+            icon={<AudioLines size={16} />}
+            description={`Which model turns Russian speech into text, offline on ${thisComputer}.`}
+            below={<RussianEngines selected={settings.russianEngine} onSelect={set('russianEngine')} />}
+          />
+        )}
       </Card>
 
       <GroupTitle>Audio</GroupTitle>

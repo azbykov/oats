@@ -94,6 +94,45 @@ function streamWav(proc) {
   })
 }
 
+/**
+ * Drives `listen` as Oats does now: no language flags, the meeting's settings and dictation's
+ * in control frames (kind 4), then the WAV dictated twice through the self test: once with
+ * the language told apart (Whisper base, then the meeting's Whisper for English) and once
+ * forced to Russian (GigaAM through sherpa-onnx).
+ */
+function dictate(proc) {
+  const control = (message) => {
+    const payload = Buffer.from(JSON.stringify(message))
+    const header = Buffer.alloc(6)
+    header[0] = 4
+    header.writeUInt32LE(payload.length, 2)
+    proc.stdin.write(Buffer.concat([header, payload]))
+  }
+  let buf = ''
+  let results = 0
+  proc.stdout.on('data', (d) => {
+    buf += d
+    let i
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (!line.startsWith('{')) continue
+      const e = JSON.parse(line)
+      if (e.type === 'ready') {
+        control({ type: 'meeting', language: 'en', wordsChannels: [1] })
+        control({ type: 'dictation', enabled: true, language: 'auto', russianEngine: 'gigaam' })
+      } else if (e.type === 'dictation-status' && e.status === 'ready') {
+        control({ type: 'dictation-file', path: wav })
+        control({ type: 'dictation-file', path: wav, language: 'ru' })
+      } else if (e.type === 'dictation-status' && (e.status === 'missing' || e.status === 'error')) {
+        proc.stdin.end()
+      } else if (e.type === 'dictation-result' && ++results === 2) {
+        proc.stdin.end()
+      }
+    }
+  })
+}
+
 try {
   check(existsSync(exe), `missing ${exe}`)
   check(existsSync(wav), `missing ${wav}`)
@@ -110,6 +149,20 @@ try {
   check(finals.length > 0, 'listen produced no final text')
   check(finals.some((e) => e.words?.length), 'listen finals on channel 1 carry no word timings')
   console.log(`  listen: ${finals.map((e) => e.text).join(' ')}`)
+
+  const preparedDictation = await run(['prepare-dictation', '--models-dir', models])
+  check(preparedDictation.at(-1)?.type === 'ready', 'prepare-dictation did not report ready')
+  const dictated = await run(['listen', '--model', MODEL, '--models-dir', models], { stdin: dictate, timeoutMs: 5 * 60_000 })
+  const status = dictated.filter((e) => e.type === 'dictation-status').at(-1)
+  check(status?.status === 'ready', `dictation did not get ready: ${JSON.stringify(status)}`)
+  const results = dictated.filter((e) => e.type === 'dictation-result')
+  check(results.length === 2 && results.every((e) => !e.error && e.text), `dictation failed: ${JSON.stringify(results)}`)
+  const english = results.find((e) => e.engine === 'whisper')
+  const russian = results.find((e) => e.engine === 'gigaam')
+  check(english?.language === 'en', `the English clip wasn't heard as English: ${JSON.stringify(results)}`)
+  check(russian, `the Russian-forced clip didn't go to GigaAM: ${JSON.stringify(results)}`)
+  console.log(`  dictation (auto → ${english.language}, ${english.ms} ms): ${english.text}`)
+  console.log(`  dictation (GigaAM, ${russian.ms} ms): ${russian.text}`)
 
   const out = join(models, 'out.json')
   await run(['transcribe', '--input', wav, '--model', MODEL, '--models-dir', models, '--language', 'en', '--words', '1', '--output', out])

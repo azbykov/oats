@@ -27,10 +27,13 @@ export type Route =
   | { view: 'chats'; noteId?: string; folderId?: string }
   /** One chat across the main area; without an id, a new chat across all notes, made by its first question. */
   | { view: 'chat'; id?: string }
-  /** `setting` scrolls to that row (an id from the settings registry) and marks it. */
-  | { view: 'settings'; tab?: SettingsPage; setting?: string }
+  /**
+   * `setting` scrolls to that row (an id from the settings registry) and marks it. `sub` is a page
+   * inside the page, reached from one of its rows (Dictation → History), with a way back to it.
+   */
+  | { view: 'settings'; tab?: SettingsPage; setting?: string; sub?: string }
 
-export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'ai' | 'integrations' | 'setup'
+export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'dictation' | 'ai' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
 
