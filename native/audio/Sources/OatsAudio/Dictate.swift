@@ -115,9 +115,13 @@ final class Dictation {
     private var generation = 0
     private var lastStatus: String?
 
-    init(modelsRoot: URL, whisper: WhisperDecoding) {
+    /// Shared with the meeting, which uses it for Russian too (MeetingGigaAM.swift).
+    private let gigaam: SharedGigaAM
+
+    init(modelsRoot: URL, whisper: WhisperDecoding, gigaam: SharedGigaAM) {
         models = SpeltCore.ModelManager(root: modelsRoot)
-        router = SpeechRouter(whisper: whisper)
+        self.gigaam = gigaam
+        router = SpeechRouter(whisper: whisper, gigaam: gigaam.model)
     }
 
     /// What dictation needs on disk besides the meeting model.
@@ -214,7 +218,7 @@ final class Dictation {
             group.leave()
         }
         group.enter()
-        router.gigaam.load(directory: gigaamFolder) { result in
+        gigaam.need(.dictation, directory: gigaamFolder) { result in
             if case .failure(let error) = result { errors.add(error) }
             group.leave()
         }
@@ -265,9 +269,9 @@ final class Dictation {
         keys?.stop()
         generation += 1
         if loaded || loading {
-            // Keep GigaAM and the detector only while dictation is on.
+            // Keep the detector only while dictation is on, GigaAM while dictation or a Russian meeting is.
             router.detector.unload()
-            router.gigaam.unload()
+            gigaam.release(.dictation)
             loaded = false
             loading = false
         }
@@ -298,15 +302,15 @@ private final class ErrorBox: @unchecked Sendable {
 
 /// Downloads what dictation needs besides the meeting model: GigaAM (Russian)
 /// and the small Whisper that tells Russian from English. Same JSON progress
-/// lines as prepare-asr.
-func runPrepareDictation(_ f: [String: String]) async throws {
+/// lines as prepare-asr. `gigaamOnly`: just GigaAM, for Russian meetings.
+func runPrepareDictation(_ f: [String: String], gigaamOnly: Bool = false) async throws {
     let root = URL(fileURLWithPath: try requireFlag(f, "models-dir"), isDirectory: true)
     let models = SpeltCore.ModelManager(root: root)
     let gigaamBytes = Double(Models.gigaam.totalBytes)
-    let baseBytes = 145_000_000.0
+    let baseBytes = gigaamOnly ? 0 : 145_000_000.0
     let total = gigaamBytes + baseBytes
 
-    if !WhisperModel.base.isPresent(root: root) {
+    if !gigaamOnly, !WhisperModel.base.isPresent(root: root) {
         try await WhisperModel.base.download(root: root) { fraction in
             emit(["type": "progress", "stage": "download", "fraction": fraction * baseBytes / total])
         }

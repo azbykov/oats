@@ -339,6 +339,8 @@ export interface Settings {
   deepgramApiKey: string
   model: string
   language: string
+  /** Meetings in Russian ("ru"): GigaAM v3, or the Whisper model above. */
+  russianEngine: RussianEngine
   icsUrl: string
   theme: Theme
   userName: string
@@ -382,6 +384,17 @@ export interface Settings {
 }
 
 /** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
+export type RussianEngine = 'gigaam' | 'whisper'
+
+/** GigaAM, the Russian speech model meetings and dictation share, as Settings → Transcription shows it. */
+export interface GigaAMStatus {
+  /** This computer's audio helper can run it. */
+  available: boolean
+  state: 'missing' | 'downloading' | 'ready'
+  progress?: number
+  error?: string
+}
+
 export interface DictationTerm {
   term: string
   heardAs: string[]

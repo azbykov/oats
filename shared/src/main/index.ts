@@ -354,9 +354,11 @@ function setupIpc() {
 
   ipcMain.handle('asr:models', () => asr.listModels())
   ipcMain.on('asr:prepare', (_e, id: string) => asr.prepareModel(id))
+  ipcMain.handle('asr:gigaam', () => asr.gigaamStatus())
+  ipcMain.on('asr:prepare-gigaam', () => asr.prepareGigaAM())
   ipcMain.handle('asr:start', (e, model: string, language: string, words: boolean) => {
     recordings.yieldToLive()
-    return asr.startListener(model, language, words, e.sender)
+    return asr.startListener(model, language, words, e.sender, data.settings.russianEngine)
   })
   ipcMain.handle('asr:loaded', (_e, model: string, language: string, words: boolean) =>
     asr.listenerLoaded(model, language, words)
@@ -369,7 +371,7 @@ function setupIpc() {
   ipcMain.handle('rec:finish', (_e, id: string) => recordings.finish(id))
   ipcMain.handle('rec:diarize', (_e, id: string, maxSpeakers?: number) => recordings.diarize(id, maxSpeakers))
   ipcMain.handle('rec:transcribe', (_e, id: string, words: boolean) =>
-    recordings.transcribe(id, data.settings.whisperModel, data.settings.language, words)
+    recordings.transcribe(id, data.settings.whisperModel, data.settings.language, words, data.settings.russianEngine)
   )
   ipcMain.handle('rec:remove', (_e, id: string) => recordings.remove(id))
   ipcMain.handle('rec:leftovers', () => recordings.leftovers())

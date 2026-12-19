@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   deepgramApiKey: '',
   model: 'claude-opus-5-5',
   language: 'multi',
+  russianEngine: 'gigaam',
   icsUrl: '',
   theme: 'system',
   userName: '',
