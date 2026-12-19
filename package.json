@@ -6,6 +6,7 @@
     "apps/*"
   ],
   "scripts": {
+    "postinstall": "install-electron",
     "dev": "npm run dev -w oats",
     "dev:rye": "npm run dev -w rye",
     "build": "npm run build -w oats",
