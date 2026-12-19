@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   deepgramApiKey: '',
   model: 'claude-opus-5-5',
   language: 'multi',
+  russianEngine: 'gigaam',
   icsUrl: '',
   theme: 'system',
   userName: '',
@@ -26,5 +27,13 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredMeetingApps: [],
   showSoloEvents: true,
   menuBarMeeting: false,
-  liveIndicator: true
+  liveIndicator: true,
+  dictation: false,
+  dictationKey: 'rightOption',
+  dictationLanguage: 'auto',
+  dictationSounds: true,
+  dictationHistoryDays: null,
+  dictationDictionary: [],
+  dictationReplacements: [],
+  dictationStyles: { email: 'formal', work: 'formal', personal: 'formal', ai: 'formal' }
 }

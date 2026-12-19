@@ -1,10 +1,10 @@
 import { app, BrowserWindow } from 'electron'
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ASR_MODELS, DEFAULT_MODEL, GGML_DIR } from '../common/asr-models'
-import type { AsrEvent, WhisperModel } from '../common/types'
+import { ASR_MODELS, DEFAULT_MODEL, GGML_DIR, GIGAAM_DIR, GIGAAM_FILES } from '../common/asr-models'
+import type { AsrEvent, GigaAMStatus, RussianEngine, WhisperModel } from '../common/types'
 import { audioEngine, audioHelper, NOT_INSTALLED, spawnAudio } from './sidecar'
 import { product } from './product'
 
@@ -45,6 +45,67 @@ export function listModels(): WhisperModel[] {
 
 const broadcast = () => {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('asr:models', listModels())
+}
+
+// ---- GigaAM (Russian) ----
+
+// Russian meetings can go to GigaAM v3 instead of Whisper (docs/asr-ru.md): half the word
+// errors on a Russian webinar and nothing invented over silence. It is the model Russian
+// dictation uses, in the same place, so one download serves both.
+
+/** Every GigaAM file is on disk at its full size. */
+export function gigaamReady() {
+  return GIGAAM_FILES.every((f) => {
+    try {
+      return statSync(join(modelsDir(), ...GIGAAM_DIR, f.name)).size === f.bytes
+    } catch {
+      return false
+    }
+  })
+}
+
+let gigaamDownload: { progress: number; error?: string } | null = null
+
+export function gigaamStatus(): GigaAMStatus {
+  const available = audioHelper() !== null
+  if (gigaamDownload && !gigaamDownload.error) return { available, state: 'downloading', progress: gigaamDownload.progress }
+  return { available, state: gigaamReady() ? 'ready' : 'missing', error: gigaamDownload?.error }
+}
+
+const broadcastGigaAM = () => {
+  const status = gigaamStatus()
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('asr:gigaam', status)
+}
+
+export function prepareGigaAM() {
+  if (gigaamDownload && !gigaamDownload.error) return
+  const proc = spawnAudio(['prepare-gigaam', '--models-dir', modelsDir()])
+  if (!proc) {
+    gigaamDownload = { progress: 0, error: NOT_INSTALLED }
+    return broadcastGigaAM()
+  }
+  gigaamDownload = { progress: 0 }
+  broadcastGigaAM()
+  let stderr = ''
+  let last = 0
+  proc.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)))
+  jsonLines(proc, (e) => {
+    if (e.type !== 'progress' || !gigaamDownload) return
+    gigaamDownload.progress = Number(e.fraction)
+    if (Date.now() - last > 250) {
+      last = Date.now()
+      broadcastGigaAM()
+    }
+  })
+  proc.on('exit', (code) => {
+    gigaamDownload = code === 0 ? null : { progress: 0, error: `Download failed: ${lastStderrLine(stderr)}` }
+    broadcastGigaAM()
+  })
+}
+
+/** What the audio helper is told to use for Russian: GigaAM only once it's on disk. */
+export function russianEngineFor(language: string, engine: RussianEngine): RussianEngine {
+  return language === 'ru' && engine === 'gigaam' && gigaamReady() ? 'gigaam' : 'whisper'
 }
 
 /** Splits a child's stdout into JSON lines; anything that isn't JSON is log noise. */
@@ -163,77 +224,202 @@ export function prewarmModel(preferred: string) {
 
 // ---- listener ----
 
+// One long-lived `listen` per model serves meetings and dictation (Apple Silicon), so the
+// model is loaded once. The meeting's language and word timings travel as a control frame
+// (kind 4), so starting a meeting neither reloads the model nor interrupts dictation.
+
+type ListenerEvent = Record<string, unknown> & { type?: string }
+
 let listener: {
   proc: ChildProcessWithoutNullStreams
-  key: string
+  model: string
   ready: Promise<void>
   loaded: boolean
+  /** The meeting's settings last sent, `language|words|engine`. */
+  meeting: string | null
   sender: Electron.WebContents | null
 } | null = null
 
-/** startListener would resolve at once: this model is already loaded and listening. */
-export function listenerLoaded(model: string, language: string, words: boolean) {
-  return (
-    !warming &&
-    !!listener &&
-    listener.loaded &&
-    listener.key === `${model}|${language}|${words}` &&
-    listener.proc.exitCode === null
-  )
+/** Dictation's events go to main/dictation.ts, everything else to the meeting window. */
+let dictationEvents: ((e: ListenerEvent) => void) | null = null
+/** The dictation settings last sent, replayed when the listener starts again. */
+let dictationConfig: Record<string, unknown> | null = null
+/** Listener exits in the last minute while dictation was on, to stop restarting a crashing one. */
+let crashes: number[] = []
+
+export function onDictationEvents(cb: (e: ListenerEvent) => void) {
+  dictationEvents = cb
 }
 
-/** words: also return word timings for system audio, used to split lines by speaker. */
-export async function startListener(
-  model: string,
-  language: string,
-  words: boolean,
-  sender: Electron.WebContents
-): Promise<void> {
-  // Loading alongside the prewarm would compile the same model twice; the renderer
-  // keeps the audio until the listener is ready.
-  if (warming) await warming
-  const key = `${model}|${language}|${words}`
-  if (listener && listener.key === key && listener.proc.exitCode === null) {
-    listener.sender = sender
-    return listener.ready
-  }
+/** startListener would resolve at once: this model is already loaded and listening. */
+export function listenerLoaded(model: string, _language: string, _words: boolean) {
+  return !warming && !!listener && listener.loaded && listener.model === model && listener.proc.exitCode === null
+}
+
+function control(message: Record<string, unknown>) {
+  sendFrame(4, 0, new TextEncoder().encode(JSON.stringify(message)).buffer as ArrayBuffer)
+}
+
+function spawnListener(model: string): Promise<void> {
   stopListener()
   if (!existsSync(modelFolder(model))) {
     return Promise.reject(new Error('Download the Whisper model in Settings → Transcription first.'))
   }
-
-  const args = ['listen', '--model', model, '--models-dir', modelsDir(), '--language', language]
-  if (words) args.push('--words-channels', '1')
-  const proc = spawnAudio(args)
+  const proc = spawnAudio(['listen', '--model', model, '--models-dir', modelsDir()])
   if (!proc) return Promise.reject(new Error(NOT_INSTALLED))
   let stderr = ''
   proc.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)))
-  const current = { proc, key, sender: sender as Electron.WebContents | null, ready: Promise.resolve(), loaded: false }
+  const current = {
+    proc,
+    model,
+    ready: Promise.resolve(),
+    loaded: false,
+    meeting: null as string | null,
+    sender: null as Electron.WebContents | null
+  }
   current.ready = new Promise<void>((resolve, reject) => {
-    jsonLines(proc, (e) => {
+    jsonLines(proc, (e: ListenerEvent) => {
       if (e.type === 'ready') {
         current.loaded = true
         return resolve()
       }
+      if (e.type === 'dictation-result') return settleDictation(e)
+      // GigaAM couldn't load: the meeting carries on with Whisper.
+      if (e.type === 'engine') return console.warn(`Russian meetings fall back to Whisper: ${String(e.message ?? '')}`)
+      if (typeof e.type === 'string' && e.type.startsWith('dictation')) return dictationEvents?.(e)
       const target = current.sender
       if (target && !target.isDestroyed()) target.send('asr:event', e as AsrEvent)
     })
     proc.on('exit', () => {
       reject(new Error(`Whisper failed to start: ${lastStderrLine(stderr)}`))
-      if (listener === current) {
-        listener = null
-        const target = current.sender
-        if (stderr && target && !target.isDestroyed()) {
-          target.send('asr:event', { type: 'error', message: `Whisper stopped: ${lastStderrLine(stderr)}` } satisfies AsrEvent)
-        }
+      for (const [id, wait] of dictationWaits) {
+        if (wait.proc !== proc) continue
+        dictationWaits.delete(id)
+        wait.reject(new Error(`Whisper stopped: ${lastStderrLine(stderr)}`))
       }
+      if (listener !== current) return
+      listener = null
+      const target = current.sender
+      if (stderr && target && !target.isDestroyed()) {
+        target.send('asr:event', { type: 'error', message: `Whisper stopped: ${lastStderrLine(stderr)}` } satisfies AsrEvent)
+      }
+      if (!dictationConfig?.enabled) return
+      // It crashed with dictation on: start it again, unless it keeps crashing.
+      const now = Date.now()
+      crashes = [...crashes.filter((t) => now - t < 60_000), now]
+      const message = `Whisper stopped: ${lastStderrLine(stderr)}`
+      dictationEvents?.({ type: 'dictation-status', status: 'error', message })
+      if (crashes.length < 3) setTimeout(() => !listener && ensureDictationListener(model), 2000)
     })
   })
+  // Dictation was on before this listener started: hand it over once the model is in.
+  current.ready.then(
+    () => {
+      if (listener === current && dictationConfig) control(dictationConfig)
+    },
+    () => {}
+  )
   listener = current
   return current.ready
 }
 
-/** kind: 1 audio, 2 reset (new session), 3 flush (finalise open speech). */
+/**
+ * words: also return word timings for system audio, used to split lines by speaker.
+ * russianEngine: a Russian meeting goes to GigaAM when it's "gigaam" and the model is on disk.
+ */
+export async function startListener(
+  model: string,
+  language: string,
+  words: boolean,
+  sender: Electron.WebContents,
+  russianEngine: RussianEngine = 'whisper'
+): Promise<void> {
+  // Loading alongside the prewarm would compile the same model twice; the renderer
+  // keeps the audio until the listener is ready.
+  if (warming) await warming
+  if (!listener || listener.model !== model || listener.proc.exitCode !== null) {
+    const starting = spawnListener(model)
+    // No process at all (model missing, no helper): its error says why.
+    if (!listener) return starting
+    starting.catch(() => {})
+  }
+  const current = listener
+  current.sender = sender
+  const engine = russianEngineFor(language, russianEngine)
+  const meeting = `${language}|${words}|${engine}`
+  if (current.meeting !== meeting) {
+    current.meeting = meeting
+    control({ type: 'meeting', language, wordsChannels: words ? [1] : [], russianEngine: engine })
+  }
+  return current.ready
+}
+
+function ensureDictationListener(model: string): Promise<void> {
+  if (listener && listener.proc.exitCode === null) return listener.ready
+  return spawnListener(model)
+}
+
+/**
+ * Turns dictation on or off in the listener. On: starts it with `model` if no meeting
+ * has started one. Off: a listener started only for dictation is stopped, freeing the model.
+ */
+export async function configureDictation(model: string | null, config: Record<string, unknown>) {
+  dictationConfig = config
+  if (!config.enabled) {
+    if (!listener) return
+    if (listener.sender) control(config)
+    else stopListener()
+    return
+  }
+  if (!model) throw new Error('Download a Whisper model in Settings → Transcription first.')
+  if (warming) await warming
+  const fresh = !listener || listener.proc.exitCode !== null
+  const ready = ensureDictationListener(model)
+  // A fresh listener gets the settings when it's ready (spawnListener); a running one now.
+  if (!fresh) control(config)
+  return ready
+}
+
+// Windows: Oats records the dictation itself (main/dictation-win.ts) and hands the clip to
+// the listener, which answers with the text under the clip's id (sidecar/dictate.ts).
+
+export interface DictationResult {
+  text: string
+  language: string
+  engine: string
+  ms: number
+}
+
+let nextDictationId = 1
+const dictationWaits = new Map<
+  number,
+  { proc: ChildProcessWithoutNullStreams; resolve: (r: DictationResult) => void; reject: (e: Error) => void }
+>()
+
+function settleDictation(e: ListenerEvent) {
+  const wait = dictationWaits.get(Number(e.id))
+  if (!wait) return
+  dictationWaits.delete(Number(e.id))
+  if (typeof e.error === 'string') return wait.reject(new Error(e.error))
+  wait.resolve({ text: String(e.text ?? ''), language: String(e.language ?? ''), engine: String(e.engine ?? ''), ms: Number(e.ms) })
+}
+
+/** Recognises a dictation (16 kHz mono) with the listener's models, ahead of a meeting's audio. */
+export function recogniseDictation(samples: Float32Array): Promise<DictationResult> {
+  if (!listener || listener.proc.exitCode !== null) return Promise.reject(new Error('Dictation is not running'))
+  const id = nextDictationId
+  nextDictationId = (nextDictationId % 0xffff_fff0) + 1
+  const payload = new Uint8Array(4 + samples.byteLength)
+  new DataView(payload.buffer).setUint32(0, id, true)
+  payload.set(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength), 4)
+  const proc = listener.proc
+  return new Promise<DictationResult>((resolve, reject) => {
+    dictationWaits.set(id, { proc, resolve, reject })
+    sendFrame(5, 0, payload.buffer)
+  })
+}
+
+/** kind: 1 audio, 2 reset (new session), 3 flush (finalise open speech), 4 control (JSON), 5 dictation audio (Windows). */
 export function sendFrame(kind: number, channel: number, payload?: ArrayBuffer) {
   if (!listener || listener.proc.exitCode !== null) return
   const body = payload ? Buffer.from(payload) : Buffer.alloc(0)
@@ -251,4 +437,28 @@ export function stopListener() {
   proc.stdin.end()
   // Let it drain queued finals, then make sure it is gone.
   setTimeout(() => proc.exitCode === null && proc.kill(), 15_000)
+}
+
+// ---- dictation models ----
+
+let dictationDownload: Promise<void> | null = null
+
+/** GigaAM and the language detector, with progress 0…1; resolves when both are on disk. */
+export function prepareDictation(onProgress: (fraction: number) => void): Promise<void> {
+  if (dictationDownload) return dictationDownload
+  const proc = spawnAudio(['prepare-dictation', '--models-dir', modelsDir()])
+  if (!proc) return Promise.reject(new Error(NOT_INSTALLED))
+  let stderr = ''
+  proc.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)))
+  jsonLines(proc, (e) => {
+    if (e.type === 'progress') onProgress(Number(e.fraction))
+  })
+  dictationDownload = new Promise<void>((resolve, reject) => {
+    proc.on('exit', (code) => {
+      dictationDownload = null
+      if (code === 0) resolve()
+      else reject(new Error(`Download failed: ${lastStderrLine(stderr)}`))
+    })
+  })
+  return dictationDownload
 }

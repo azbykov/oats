@@ -31,6 +31,13 @@ export const PAGES: Page[] = [
   { id: 'preferences', label: 'Preferences', aliases: ['general', 'appearance'] },
   { id: 'calendar', label: 'Calendar', aliases: ['accounts', 'google', 'yandex', 'events'] },
   { id: 'transcription', label: 'Transcription', aliases: ['audio', 'speech', 'whisper', 'microphone'] },
+  {
+    id: 'dictation',
+    label: 'Typing (Spelt)',
+    aliases: ['dictation', 'voice typing', 'hold to talk', 'speak'],
+    // Mac (SpeltCore in the Swift sidecar) and Windows (main/dictation-win.ts).
+    visible: () => isMac || window.oats.platform === 'win32'
+  },
   { id: 'ai', label: 'AI', aliases: ['model', 'provider', 'claude', 'openai'] },
   { id: 'integrations', label: 'Integrations', aliases: ['notion', 'connectors'], visible: () => product.features.notion },
   { id: 'setup', label: 'Setup', aliases: ['permissions', 'status', 'checklist'] }
@@ -97,6 +104,12 @@ const SETTINGS = {
     visible: (c) => !localTranscription(c.settings)
   },
   language: { title: 'Language', page: 'transcription', aliases: ['russian', 'english', 'multilingual'] },
+  'russian-engine': {
+    title: 'Russian speech model',
+    page: 'transcription',
+    aliases: ['gigaam', 'russian', 'русский', 'speech model'],
+    visible: (c) => localTranscription(c.settings) && c.settings.language === 'ru'
+  },
   microphone: { title: 'Microphone', page: 'transcription', aliases: ['mic', 'input', 'headset', 'me'] },
   'system-audio': {
     title: 'Capture system audio',
@@ -114,6 +127,21 @@ const SETTINGS = {
     page: 'transcription',
     aliases: ['microphone access', 'screen recording', 'privacy']
   },
+
+  // Dictation
+  dictation: { title: 'Typing', page: 'dictation', aliases: ['dictation', 'voice typing', 'hold to talk', 'speak to type'] },
+  'dictation-key': { title: 'Key to hold', page: 'dictation', aliases: ['shortcut', 'option', 'fn', 'globe', 'hotkey'] },
+  'dictation-language': { title: 'Dictation language', page: 'dictation', aliases: ['russian', 'english', 'gigaam'] },
+  'dictation-sounds': { title: 'Sounds', page: 'dictation', aliases: ['beep', 'chime'] },
+  'dictation-history': { title: 'History', page: 'dictation', aliases: ['dictation history', 'what i dictated', 'voice typing history'] },
+  'dictation-keep': { title: 'Keep history', page: 'dictation', aliases: ['auto-delete', 'retention', 'clear history'] },
+  'dictation-dictionary': { title: 'Dictionary', page: 'dictation', aliases: ['names', 'terms', 'spelling', 'vocabulary', 'words'] },
+  'dictation-replacements': {
+    title: 'Replacements',
+    page: 'dictation',
+    aliases: ['snippets', 'text expansion', 'phrases', 'email address', 'shortcuts']
+  },
+  'dictation-styles': { title: 'Styles', page: 'dictation', aliases: ['punctuation', 'capital letters', 'lowercase', 'casual', 'formal'] },
 
   // AI
   'ai-provider': { title: 'AI provider', page: 'ai', aliases: ['claude', 'openai', 'chatgpt', 'subscription'] },

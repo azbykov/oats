@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WhisperContext } from '@fugood/whisper.node'
 import { GGML_DIR } from '../common/asr-models'
+import { EngineSpeed, partialInterval } from '../common/partials'
 import {
   auxModel,
   clean,
@@ -17,6 +18,8 @@ import {
   whisperPass,
   wordsFromTokens
 } from './common'
+import { Dictation, type DictationConfig } from './dictate'
+import { gigaamMeeting, SharedGigaAM } from './gigaam'
 
 // Local streaming transcription with whisper.cpp — the cross-platform twin of
 // the Swift sidecar's `listen` (same stdin frames, same JSON lines).
@@ -31,7 +34,14 @@ import {
 //            kind 1 audio: payload is 16 kHz mono Int16 LE PCM
 //            kind 2 reset: a new recording session starts at t = 0 for this channel
 //            kind 3 flush: the user stopped; finalise any open utterance
-// stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs}
+//            kind 4 control, JSON: {type: "meeting", language, wordsChannels, russianEngine} sets
+//              the meeting's language and the channels whose finals carry word timings, so a
+//              long-lived listener serves meeting after meeting without reloading the model;
+//              with language "ru" and russianEngine "gigaam" the meeting goes to GigaAM (gigaam.ts);
+//              {type: "dictation", …} and {type: "dictation-file", …}: see dictate.ts
+//            kind 5 dictation audio: see dictate.ts
+// stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs, engine}
+//          {type: "engine", engine, message} when GigaAM was asked for but couldn't load
 //          finals on channels listed in --words-channels also carry words:
 //          [{w, s, e}] (ms) so the app can split a line at speaker changes
 
@@ -192,8 +202,15 @@ class Channel {
   }
 }
 
-/** Finals are processed in order; only the newest partial per channel is kept. */
+/** Work for the Whisper model that isn't a meeting's: a dictation waiting for its text. */
+type Task = () => Promise<void>
+
+/**
+ * Dictations first, then finals in order; only the newest partial per channel is kept.
+ * Someone waits at the cursor for a dictation, while a meeting's line can come a moment later.
+ */
 class Jobs {
+  private urgent: Task[] = []
   private finals: Utterance[] = []
   private partials = new Map<number, Utterance>()
   private wake: (() => void) | null = null
@@ -209,6 +226,11 @@ class Jobs {
     this.notify()
   }
 
+  pushUrgent(task: Task) {
+    this.urgent.push(task)
+    this.notify()
+  }
+
   close() {
     this.closed = true
     this.notify()
@@ -219,8 +241,10 @@ class Jobs {
     this.wake = null
   }
 
-  async take(): Promise<Utterance | null> {
+  async take(): Promise<Utterance | Task | null> {
     for (;;) {
+      const task = this.urgent.shift()
+      if (task) return task
       const final = this.finals.shift()
       if (final) return final
       const [key] = [...this.partials.keys()].sort((a, b) => a - b)
@@ -273,15 +297,35 @@ async function transcribeUtterance(
     endMs: Math.round(((u.startSample + u.audio.length) * 1000) / SAMPLE_RATE)
   }
   if (res?.language && language === 'auto') event.language = res.language
+  event.engine = 'whisper'
   if (wantWords && text && res) event.words = wordsFromTokens(res.segments, offsetMs)
   if (u.final && text) ch.prompt = `${ch.prompt} ${text}`.slice(-PROMPT_CHARS).trim()
   if (u.final || text) emit(event)
 }
 
+/** A meeting utterance through GigaAM (Russian), the same event shape as Whisper's. */
+async function transcribeWithGigaAM(gigaam: SharedGigaAM, u: Utterance, words: boolean) {
+  const offsetMs = Math.round((u.startSample * 1000) / SAMPLE_RATE)
+  const res = gigaam.current ? await gigaamMeeting(gigaam.current, u.audio, offsetMs, u.final && words).catch(() => null) : null
+  const event: Record<string, unknown> = {
+    type: u.final ? 'final' : 'partial',
+    channel: u.channel,
+    text: res?.text ?? '',
+    startMs: offsetMs,
+    endMs: Math.round(((u.startSample + u.audio.length) * 1000) / SAMPLE_RATE),
+    language: 'ru',
+    engine: 'gigaam'
+  }
+  if (res?.words) event.words = res.words
+  if (u.final || res?.text) emit(event)
+}
+
 export async function runListen(f: Record<string, string>) {
-  const language = whisperLanguage(f.language)
+  // Set by flags, or by a "meeting" control frame when a new meeting starts.
+  let language = whisperLanguage(f.language)
+  let russianEngine = f['russian-engine'] ?? 'whisper'
   // Word timings cost extra decoder work, so only compute them where they're used.
-  const wordChannels = new Set((f['words-channels'] ?? '').split(',').filter(Boolean).map(Number))
+  let wordChannels = new Set((f['words-channels'] ?? '').split(',').filter(Boolean).map(Number))
   const modelsDir = requireFlag(f, 'models-dir')
 
   const [whisper, vadModel] = await Promise.all([requireModel(f), auxModel(modelsDir, 'vad')])
@@ -297,17 +341,81 @@ export async function runListen(f: Record<string, string>) {
       30
     )
 
+  // Russian meetings and Russian dictation share one GigaAM.
+  const gigaam = new SharedGigaAM(modelsDir)
+  const wantsGigaAM = () => language === 'ru' && russianEngine === 'gigaam'
+  const applyEngine = () => {
+    if (!wantsGigaAM()) return gigaam.release('meeting')
+    gigaam.need('meeting').catch((err: Error) => {
+      if (wantsGigaAM()) emit({ type: 'engine', engine: 'whisper', message: `GigaAM: ${err.message}` })
+    })
+  }
+  applyEngine()
+
   const jobs = new Jobs()
   const channels = new Map<number, Channel>()
+  // How fast each engine is on this computer, to space partials (common/partials.ts).
+  const speed = new EngineSpeed()
+  const meetingEngine = () => (wantsGigaAM() && gigaam.current ? 'gigaam' : 'whisper')
   emit({ type: 'ready', model: f.model })
 
   const worker = (async () => {
     for (let u = await jobs.take(); u; u = await jobs.take()) {
-      await transcribeUtterance(whisper, u, channels.get(u.channel)!, language, wordChannels.has(u.channel))
+      if (typeof u === 'function') {
+        await u()
+        continue
+      }
+      const engine = meetingEngine()
+      const started = performance.now()
+      // Russian through GigaAM once it's loaded; Whisper until then.
+      if (engine === 'gigaam') await transcribeWithGigaAM(gigaam, u, wordChannels.has(u.channel))
+      else await transcribeUtterance(whisper, u, channels.get(u.channel)!, language, wordChannels.has(u.channel))
+      speed.record(engine, (performance.now() - started) / 1000, u.audio.length / SAMPLE_RATE)
     }
   })()
 
+  // Dictation shares this Whisper: its clips go ahead of the meeting's.
+  const dictation = new Dictation(
+    modelsDir,
+    (samples, lang) =>
+      new Promise<string>((resolve, reject) =>
+        jobs.pushUrgent(() =>
+          whisperPass(whisper, samples, { language: lang, fallback: true }).then((res) => resolve(res.result), reject)
+        )
+      ),
+    gigaam
+  )
+
+  const control = (message: Record<string, unknown>) => {
+    switch (message.type) {
+      case 'meeting':
+        language = whisperLanguage(typeof message.language === 'string' ? message.language : undefined)
+        wordChannels = new Set(Array.isArray(message.wordsChannels) ? message.wordsChannels.map(Number) : [])
+        russianEngine = typeof message.russianEngine === 'string' ? message.russianEngine : 'whisper'
+        return applyEngine()
+      case 'dictation':
+        return dictation.configure(message as unknown as DictationConfig)
+      case 'dictation-file':
+        return void dictation.transcribeFile(String(message.path), message.language as DictationConfig['language'])
+    }
+  }
+
   for await (const { kind, channel: id, payload } of stdinFrames()) {
+    if (kind === 4) {
+      try {
+        control(JSON.parse(payload.toString('utf8')))
+      } catch (err) {
+        process.stderr.write(`oats-audio: bad control frame: ${err instanceof Error ? err.message : err}\n`)
+      }
+      continue
+    }
+    if (kind === 5) {
+      if (payload.length < 4) continue
+      // Copied into its own buffer: Float32Array needs 4-byte alignment.
+      const body = new Uint8Array(payload.subarray(4, 4 + ((payload.length - 4) & ~3)))
+      dictation.transcribe(payload.readUInt32LE(0), new Float32Array(body.buffer))
+      continue
+    }
     let channel = channels.get(id)
     if (!channel) {
       channel = new Channel(id, newVad())
@@ -317,7 +425,11 @@ export async function runListen(f: Record<string, string>) {
       const pcm = new Int16Array(payload.buffer.slice(payload.byteOffset, payload.byteOffset + (payload.length & ~1)))
       for (const u of channel.feed(int16ToFloat(pcm))) jobs.push(u)
       const now = Date.now()
-      if (now - channel.lastPartialAt > 1000) {
+      // Partials re-decode the open utterance on the CPU: spaced by this computer's speed,
+      // none at all on one too slow for them (common/partials.ts).
+      const engine = meetingEngine()
+      const interval = partialInterval((channel.hops.length * HOP) / SAMPLE_RATE, speed.get(engine), engine === 'gigaam')
+      if (interval !== null && now - channel.lastPartialAt > interval * 1000) {
         const snap = channel.snapshot()
         if (snap) {
           channel.lastPartialAt = now

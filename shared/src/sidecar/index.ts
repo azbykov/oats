@@ -1,6 +1,7 @@
 import { CLIError, flags, releaseAll, usage } from './common'
 import { runDiarization } from './diarize'
 import { runListen } from './listen'
+import { runPrepareDictation } from './dictate'
 import { runPrepare } from './prepare'
 import { runTranscribe } from './transcribe'
 import { runWatchMic } from './watch-mic'
@@ -12,7 +13,9 @@ import { runWatchMic } from './watch-mic'
 // (ELECTRON_RUN_AS_NODE) with whisper.cpp and sherpa-onnx as native addons.
 //   diarize / embed   offline speaker separation (sherpa-onnx)   — diarize.ts
 //   prepare-asr       download + load a whisper.cpp model        — prepare.ts
-//   listen            streaming local transcription              — listen.ts
+//   prepare-dictation download GigaAM and the language detector   — dictate.ts
+//   prepare-gigaam    download GigaAM alone (Russian meetings)     — dictate.ts
+//   listen            streaming local transcription and dictation — listen.ts
 //   transcribe        batch transcription of a recorded WAV      — transcribe.ts
 //   watch-mic         which apps are recording from the mic      — watch-mic.ts
 
@@ -24,6 +27,10 @@ async function main() {
       return runDiarization(command, flags(rest))
     case 'prepare-asr':
       return runPrepare(flags(rest))
+    case 'prepare-dictation':
+      return runPrepareDictation(flags(rest))
+    case 'prepare-gigaam':
+      return runPrepareDictation(flags(rest), true)
     case 'listen':
       return runListen(flags(rest))
     case 'transcribe':

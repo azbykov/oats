@@ -339,6 +339,8 @@ export interface Settings {
   deepgramApiKey: string
   model: string
   language: string
+  /** Meetings in Russian ("ru"): GigaAM v3, or the Whisper model above. */
+  russianEngine: RussianEngine
   icsUrl: string
   theme: Theme
   userName: string
@@ -365,7 +367,87 @@ export interface Settings {
   menuBarMeeting: boolean
   /** A small capsule at the screen's right edge while a note is transcribed and the app isn't in front. */
   liveIndicator: boolean
+  /** Hold a key, speak, and the text is typed where the cursor is (Apple Silicon). */
+  dictation: boolean
+  dictationKey: DictationKey
+  /** "auto" tells Russian from English for each dictation. */
+  dictationLanguage: 'auto' | 'ru' | 'en'
+  dictationSounds: boolean
+  /** How many days dictations stay in the history: 0 keeps none, null keeps them all. */
+  dictationHistoryDays: number | null
+  /** Names and terms spelled the user's way, whatever the model heard. */
+  dictationDictionary: DictationTerm[]
+  /** Say a phrase, and this text is typed instead. */
+  dictationReplacements: DictationReplacement[]
+  /** Capital letters and punctuation for each kind of app. */
+  dictationStyles: Record<DictationAppKind, DictationStyle>
 }
+
+/** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
+export type RussianEngine = 'gigaam' | 'whisper'
+
+/** GigaAM, the Russian speech model meetings and dictation share, as Settings → Transcription shows it. */
+export interface GigaAMStatus {
+  /** This computer's audio helper can run it. */
+  available: boolean
+  state: 'missing' | 'downloading' | 'ready'
+  progress?: number
+  error?: string
+}
+
+export interface DictationTerm {
+  term: string
+  heardAs: string[]
+}
+
+export interface DictationReplacement {
+  say: string
+  text: string
+}
+
+/** The kinds of app a style is chosen for (SpeltCore AppCategory); everything else is typed as heard. */
+export type DictationAppKind = 'email' | 'work' | 'personal' | 'ai'
+
+/** Granola's four styles: they change capital letters and punctuation, never words (SpeltCore TextStyle). */
+export type DictationStyle = 'formal' | 'casual' | 'very_casual' | 'excited'
+
+/** One typed dictation, as kept in the history. */
+export interface DictationEntry {
+  id: string
+  createdAt: string
+  /** What was typed, after the dictionary, replacements and style. */
+  text: string
+  language?: string
+  engine?: string
+  /** How long the recording was. */
+  audioMs?: number
+  /** The app it went into. */
+  app?: string
+  appId?: string
+}
+
+/** The modifier held to dictate; same names as Spelt's (SpeltCore HoldKey). */
+export type DictationKey = 'rightOption' | 'rightCommand' | 'fn'
+
+/**
+ * Dictation as the settings page shows it. "starting": the Whisper model is loading;
+ * "loading": GigaAM and the language detector are; "missing": they need downloading.
+ */
+export interface DictationStatus {
+  /** Apple Silicon with the native audio helper; nowhere else for now. */
+  available: boolean
+  state: 'off' | 'starting' | 'loading' | 'ready' | 'missing' | 'downloading' | 'error'
+  progress?: number
+  message?: string
+  /** Accessibility is granted to the app: without it the key can't be watched or text typed. */
+  accessibility: boolean
+}
+
+/** What the dictation pill shows; sent by main to its window. */
+export type DictationPillView =
+  | { mode: 'recording'; locked: boolean }
+  | { mode: 'transcribing' }
+  | { mode: 'message'; text: string }
 
 export interface ChatMessage {
   role: 'user' | 'assistant'

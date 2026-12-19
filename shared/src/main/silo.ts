@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '../common/defaults'
-import type { AppData, DataOp, Settings, Template } from '../common/types'
+import type { AppData, DataOp, DictationEntry, Settings, Template } from '../common/types'
 import {
   pickSecrets,
   SECRET_KEYS,
@@ -218,3 +218,9 @@ export const saveChunks = (noteId: string, hash: string, chunks: StoredChunk[]) 
 export const loadChunks = () => call('loadChunks')
 /** Drops every embedding, e.g. when the model is removed. */
 export const clearChunks = () => call('clearChunks')
+
+// Dictation history (dictation.ts).
+export const addDictation = (entry: DictationEntry) => call('addDictation', entry)
+export const listDictations = (limit?: number) => call('listDictations', limit)
+export const deleteDictations = (ids?: string[]) => call('deleteDictations', ids)
+export const pruneDictations = (before: string) => call('pruneDictations', before)
