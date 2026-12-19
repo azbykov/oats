@@ -652,20 +652,25 @@ static napi_value FocusInfo(napi_env env, napi_callback_info) {
 
 static void Cleanup(void *) { StopKeyThread(); }
 
+// Like a JavaScript module's exports: napi_default makes them non-enumerable, so Object.keys()
+// on the addon came back empty.
+static const napi_property_attributes kExport =
+    static_cast<napi_property_attributes>(napi_writable | napi_enumerable | napi_configurable);
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor props[] = {
-      {"startKeys", nullptr, StartKeys, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"stopKeys", nullptr, StopKeys, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"setHoldKey", nullptr, SetHoldKey, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"captureEscape", nullptr, CaptureEscape, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"isKeyDown", nullptr, IsKeyDown, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"paste", nullptr, Paste, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"clipboardSequence", nullptr, ClipboardSequence, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"saveClipboard", nullptr, SaveClipboard, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"restoreClipboard", nullptr, RestoreClipboard, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"setClipboardText", nullptr, SetClipboardText, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"foreground", nullptr, Foreground, nullptr, nullptr, nullptr, napi_default, nullptr},
-      {"focusInfo", nullptr, FocusInfo, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"startKeys", nullptr, StartKeys, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"stopKeys", nullptr, StopKeys, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"setHoldKey", nullptr, SetHoldKey, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"captureEscape", nullptr, CaptureEscape, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"isKeyDown", nullptr, IsKeyDown, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"paste", nullptr, Paste, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"clipboardSequence", nullptr, ClipboardSequence, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"saveClipboard", nullptr, SaveClipboard, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"restoreClipboard", nullptr, RestoreClipboard, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"setClipboardText", nullptr, SetClipboardText, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"foreground", nullptr, Foreground, nullptr, nullptr, nullptr, kExport, nullptr},
+      {"focusInfo", nullptr, FocusInfo, nullptr, nullptr, nullptr, kExport, nullptr},
   };
   napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props);
   napi_add_env_cleanup_hook(env, Cleanup, nullptr);

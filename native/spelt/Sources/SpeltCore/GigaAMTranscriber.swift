@@ -11,6 +11,8 @@ public final class GigaAMTranscriber: @unchecked Sendable {
     /// GigaAM is trained on short utterances; longer clips are cut at pauses.
     public static let maxChunkSeconds = 20.0
 
+    public init() {}
+
     deinit {
         if let recognizer { SherpaOnnxDestroyOfflineRecognizer(recognizer) }
     }
@@ -68,14 +70,27 @@ public final class GigaAMTranscriber: @unchecked Sendable {
     public func transcribeSync(samples: [Float]) throws -> Transcription {
         try queue.sync {
             let started = Date()
-            let parts = try SpeechChunker.split(samples, maxSeconds: Self.maxChunkSeconds).map { try decode(Array(samples[$0])) }
+            let parts = try SpeechChunker.split(samples, maxSeconds: Self.maxChunkSeconds).map { try decode(Array(samples[$0])).text }
             let text = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             return Transcription(text: text, language: "ru", engine: "gigaam", milliseconds: ms)
         }
     }
 
-    private func decode(_ input: [Float]) throws -> String {
+    /// The recognised tokens with their start times (seconds from the start of `samples`), for
+    /// word timings. A token that begins a word starts with a space; punctuation is its own token.
+    public func tokensSync(samples: [Float]) throws -> [TimedToken] {
+        try queue.sync {
+            var tokens: [TimedToken] = []
+            for range in SpeechChunker.split(samples, maxSeconds: Self.maxChunkSeconds) {
+                let offset = Double(range.lowerBound) / 16_000
+                tokens += try decode(Array(samples[range])).tokens.map { TimedToken(text: $0.text, start: $0.start + offset) }
+            }
+            return tokens
+        }
+    }
+
+    private func decode(_ input: [Float]) throws -> (text: String, tokens: [TimedToken]) {
         guard let recognizer else { throw TranscriberError.modelNotLoaded }
         // A short tail of silence keeps the last word from being cut.
         var samples = input
@@ -89,7 +104,31 @@ public final class GigaAMTranscriber: @unchecked Sendable {
         SherpaOnnxDecodeOfflineStream(recognizer, stream)
         guard let result = SherpaOnnxGetOfflineStreamResult(stream) else { throw TranscriberError.decodeFailed(-2) }
         defer { SherpaOnnxDestroyOfflineRecognizerResult(result) }
-        return result.pointee.text.map { String(cString: $0) } ?? ""
+        let r = result.pointee
+        let text = r.text.map { String(cString: $0) } ?? ""
+        var tokens: [TimedToken] = []
+        if let names = r.tokens_arr {
+            let count = Int(r.count)
+            let seconds = Double(input.count) / 16_000
+            for i in 0..<count {
+                guard let name = names[i] else { continue }
+                // Without timestamps, spread the tokens evenly: rough, but never out of order.
+                let start = r.timestamps.map { Double($0[i]) } ?? seconds * Double(i) / Double(max(1, count))
+                tokens.append(TimedToken(text: String(cString: name), start: min(start, seconds)))
+            }
+        }
+        return (text, tokens)
+    }
+}
+
+/// One recognised piece of a word, and when it starts.
+public struct TimedToken: Sendable, Equatable {
+    public let text: String
+    public let start: Double
+
+    public init(text: String, start: Double) {
+        self.text = text
+        self.start = start
     }
 }
 

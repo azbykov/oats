@@ -2,8 +2,8 @@ import { app } from 'electron'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, type WriteStream } from 'node:fs'
 import { open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type { DiarizationResult, RecordingMeta, RecoveredSegment } from '../common/types'
-import { readyModel, whisperModelsDir } from './asr'
+import type { DiarizationResult, RecordingMeta, RecoveredSegment, RussianEngine } from '../common/types'
+import { readyModel, russianEngineFor, whisperModelsDir } from './asr'
 import { product } from './product'
 import { audioHelper, NOT_INSTALLED, runAudio } from './sidecar'
 
@@ -123,8 +123,14 @@ export function diarize(id: string, maxSpeakers?: number) {
   })
 }
 
-/** Offline re-transcription of a recording with the local Whisper model. */
-export async function transcribe(id: string, preferredModel: string, language: string, words: boolean) {
+/** Offline re-transcription of a recording with the local Whisper model, or GigaAM for Russian. */
+export async function transcribe(
+  id: string,
+  preferredModel: string,
+  language: string,
+  words: boolean,
+  russianEngine: RussianEngine = 'whisper'
+) {
   const model = readyModel(preferredModel)
   if (!model) throw new Error('Download a Whisper model in Settings → Transcription to recover this recording.')
   const controller = new AbortController()
@@ -135,6 +141,7 @@ export async function transcribe(id: string, preferredModel: string, language: s
       (wav, out) => {
         const args = ['transcribe', '--input', wav, '--model', model, '--models-dir', whisperModelsDir(), '--language', language, '--output', out]
         if (words) args.push('--words', '1')
+        if (russianEngineFor(language, russianEngine) === 'gigaam') args.push('--russian-engine', 'gigaam')
         return args
       },
       controller.signal

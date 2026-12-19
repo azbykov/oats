@@ -13,10 +13,12 @@ import WhisperKit
 //            kind 1 audio: payload is 16 kHz mono Int16 LE PCM
 //            kind 2 reset: a new recording session starts at t = 0 for this channel
 //            kind 3 flush: the user stopped; finalise any open utterance
-//            kind 4 control: JSON. {type: "meeting", language, wordsChannels} changes the
-//                   meeting settings without reloading the model; {type: "dictation", …}
-//                   turns dictation on or off (Dictate.swift)
-// stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs}
+//            kind 4 control: JSON. {type: "meeting", language, wordsChannels, russianEngine}
+//                   changes the meeting settings without reloading the model; with language
+//                   "ru" and russianEngine "gigaam" the meeting goes to GigaAM (MeetingGigaAM.swift);
+//                   {type: "dictation", …} turns dictation on or off (Dictate.swift)
+// stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs, engine}
+//          {type: "engine", engine, message} when GigaAM was asked for but couldn't load
 //          finals on channels listed in --words-channels also carry words:
 //          [{w, s, e}] (ms) so the app can split a line at speaker changes
 
@@ -273,25 +275,77 @@ actor Jobs {
     }
 }
 
-/// Meeting language and word-timing channels; a control frame changes them.
+/// Meeting language, word-timing channels and the engine for Russian; a control frame changes them.
 final class MeetingConfig: @unchecked Sendable {
     private let lock = NSLock()
     private var language: String?
     private var wordChannels: Set<UInt8>
+    private var russianEngine: String
 
-    init(language: String?, wordChannels: Set<UInt8>) {
+    init(language: String?, wordChannels: Set<UInt8>, russianEngine: String?) {
         self.language = language
         self.wordChannels = wordChannels
+        self.russianEngine = russianEngine ?? "whisper"
     }
 
     var current: (language: String?, wordChannels: Set<UInt8>) { lock.withLock { (language, wordChannels) } }
 
-    func set(language: String?, wordChannels: Set<UInt8>) {
+    /// The meeting is Russian and the app asked for GigaAM.
+    var wantsGigaAM: Bool { lock.withLock { language == "ru" && russianEngine == "gigaam" } }
+
+    func set(language: String?, wordChannels: Set<UInt8>, russianEngine: String?) {
         lock.withLock {
             self.language = language
             self.wordChannels = wordChannels
+            self.russianEngine = russianEngine ?? "whisper"
         }
     }
+}
+
+/// Loads GigaAM while the meeting wants it and frees it (unless dictation holds it) when not.
+func applyMeetingEngine(_ meeting: MeetingConfig, gigaam: SharedGigaAM, directory: URL) {
+    guard meeting.wantsGigaAM else {
+        gigaam.release(.meeting)
+        return
+    }
+    gigaam.need(.meeting, directory: directory) { result in
+        if case .failure(let error) = result, !(error is CancellationError) {
+            emit(["type": "engine", "engine": "whisper", "message": "GigaAM: \(error.localizedDescription)"])
+        }
+    }
+}
+
+// How often to re-transcribe the open utterance for partial text, on this computer. GigaAM runs
+// on the CPU and decodes everything since the last pause each time, so on a slow Mac partials alone
+// could keep it busy: its speed is measured, partials take at most a quarter of the time, and stop
+// when even finals need half of real time. Whisper runs on the Neural Engine and keeps one a second.
+// Same rule as shared/src/common/partials.ts (the Node sidecar): keep them in step.
+
+let partialBudget = 0.25
+let noPartialsAbove = 0.5
+
+/// Seconds between partials, or nil for none. `open`: seconds in the open utterance; `rtf`: measured
+/// seconds of work per second of audio; `growing`: the engine gets slower as the utterance grows.
+func partialInterval(open: Double, rtf: Double?, growing: Bool) -> Double? {
+    let base = growing ? max(1, open / 4) : 1
+    guard let rtf else { return base }
+    if rtf > noPartialsAbove { return nil }
+    return max(base, rtf * open / partialBudget)
+}
+
+/// Seconds of work per second of audio, smoothed over the last decodes.
+final class EngineSpeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var rtf: Double?
+
+    func record(seconds: Double, audioSeconds: Double) {
+        // Very short clips are mostly fixed overhead and would overstate it.
+        guard audioSeconds >= 1 else { return }
+        let r = seconds / audioSeconds
+        lock.withLock { rtf = rtf.map { $0 * 0.8 + r * 0.2 } ?? r }
+    }
+
+    var current: Double? { lock.withLock { rtf } }
 }
 
 /// "multi" or empty means: detect the language.
@@ -362,12 +416,17 @@ func runListen(_ f: [String: String]) async throws {
     // Word alignment costs extra decoder work, so only compute it where it's used.
     let meeting = MeetingConfig(
         language: meetingLanguage(f["language"]),
-        wordChannels: Set((f["words-channels"] ?? "").split(separator: ",").compactMap { UInt8($0) })
+        wordChannels: Set((f["words-channels"] ?? "").split(separator: ",").compactMap { UInt8($0) }),
+        russianEngine: f["russian-engine"]
     )
+    let gigaam = SharedGigaAM()
+    let gigaamFolder = SpeltCore.ModelManager(root: base).directory(Models.gigaam)
+    applyMeetingEngine(meeting, gigaam: gigaam, directory: gigaamFolder)
 
     let whisper = try await makeWhisper(variant: variant, base: base, prewarm: false)
     let jobs = Jobs()
-    let dictation = await MainActor.run { Dictation(modelsRoot: base, whisper: SharedWhisper(jobs: jobs)) }
+    let gigaamSpeed = EngineSpeed()
+    let dictation = await MainActor.run { Dictation(modelsRoot: base, whisper: SharedWhisper(jobs: jobs), gigaam: gigaam) }
     emit(["type": "ready", "model": variant])
 
     let worker = Task {
@@ -382,6 +441,24 @@ func runListen(_ f: [String: String]) async throws {
             case .meeting(let u):
                 let (language, wordChannels) = meeting.current
                 let words = u.final && wordChannels.contains(u.channel)
+                // Russian through GigaAM once it's loaded; Whisper until then.
+                if meeting.wantsGigaAM, gigaam.isLoaded {
+                    let started = Date()
+                    let (text, timed) = transcribeWithGigaAM(gigaam.model, u, words: words)
+                    gigaamSpeed.record(seconds: Date().timeIntervalSince(started), audioSeconds: Double(u.audio.count) / Double(sampleRate))
+                    var event: [String: Any] = [
+                        "type": u.final ? "final" : "partial",
+                        "channel": Int(u.channel),
+                        "text": text ?? "",
+                        "startMs": u.startSample * 1000 / sampleRate,
+                        "endMs": (u.startSample + u.audio.count) * 1000 / sampleRate,
+                        "language": "ru",
+                        "engine": "gigaam",
+                    ]
+                    if let timed { event["words"] = timed }
+                    if u.final || text != nil { emit(event) }
+                    continue
+                }
                 let results = (try? await whisper.transcribe(
                     audioArray: u.audio,
                     decodeOptions: meetingOptions(language: language, final: u.final, words: words)
@@ -393,6 +470,7 @@ func runListen(_ f: [String: String]) async throws {
                     "text": text ?? "",
                     "startMs": u.startSample * 1000 / sampleRate,
                     "endMs": (u.startSample + u.audio.count) * 1000 / sampleRate,
+                    "engine": "whisper",
                 ]
                 if let lang = results.first?.language { event["language"] = lang }
                 if words, text != nil {
@@ -415,7 +493,9 @@ func runListen(_ f: [String: String]) async throws {
     var channels: [UInt8: Channel] = [:]
     for await (kind, id, payload) in stdinFrames() {
         if kind == 4 {
-            await control(payload, meeting: meeting, dictation: dictation)
+            await control(payload, meeting: meeting, dictation: dictation) {
+                applyMeetingEngine(meeting, gigaam: gigaam, directory: gigaamFolder)
+            }
             continue
         }
         let channel = channels[id] ?? Channel(id: id)
@@ -426,7 +506,11 @@ func runListen(_ f: [String: String]) async throws {
                 raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32768 }
             }
             for u in channel.feed(samples) { await jobs.push(u) }
-            if Date().timeIntervalSince(channel.lastPartialAt) > 1.0, let snap = channel.snapshot() {
+            // Partials spaced by this Mac's speed with GigaAM, none on one too slow for them.
+            let open = Double(channel.buffer.count) / Double(sampleRate)
+            let useGigaAM = meeting.wantsGigaAM && gigaam.isLoaded
+            if let interval = useGigaAM ? partialInterval(open: open, rtf: gigaamSpeed.current, growing: true) : 1.0,
+               Date().timeIntervalSince(channel.lastPartialAt) > interval, let snap = channel.snapshot() {
                 channel.lastPartialAt = Date()
                 await jobs.push(snap)
             }
@@ -452,18 +536,24 @@ private struct Control: Decodable {
     let type: String
     let language: String?
     let wordsChannels: [UInt8]?
+    let russianEngine: String?
     let path: String?
     let appId: String?
 }
 
-private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictation) async {
+private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictation, meetingChanged: () -> Void) async {
     guard let message = try? JSONDecoder().decode(Control.self, from: payload) else {
         emit(["type": "error", "message": "bad control frame"])
         return
     }
     switch message.type {
     case "meeting":
-        meeting.set(language: meetingLanguage(message.language), wordChannels: Set(message.wordsChannels ?? []))
+        meeting.set(
+            language: meetingLanguage(message.language),
+            wordChannels: Set(message.wordsChannels ?? []),
+            russianEngine: message.russianEngine
+        )
+        meetingChanged()
     case "dictation":
         guard let config = try? JSONDecoder().decode(DictationConfig.self, from: payload) else {
             emit(["type": "error", "message": "bad dictation settings"])

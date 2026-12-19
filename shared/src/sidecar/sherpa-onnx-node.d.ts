@@ -90,6 +90,7 @@ declare module 'sherpa-onnx-node' {
   export class OfflineRecognizer {
     static createAsync(config: OfflineRecognizerConfig): Promise<OfflineRecognizer>
     createStream(): OfflineStream
-    decodeAsync(stream: OfflineStream): Promise<{ text: string; lang?: string }>
+    /** tokens and timestamps (seconds, parallel to tokens) come with transducer models such as GigaAM. */
+    decodeAsync(stream: OfflineStream): Promise<{ text: string; lang?: string; tokens?: string[]; timestamps?: number[] }>
   }
 }

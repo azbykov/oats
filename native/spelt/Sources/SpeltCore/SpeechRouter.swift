@@ -40,10 +40,12 @@ public protocol WhisperDecoding: AnyObject {
 public final class SpeechRouter {
     public let whisper: WhisperDecoding
     public let detector = WhisperTranscriber()
-    public let gigaam = GigaAMTranscriber()
+    public let gigaam: GigaAMTranscriber
 
-    public init(whisper: WhisperDecoding) {
+    /// `gigaam`: Oats passes the instance its meetings use too, so the model is in memory once.
+    public init(whisper: WhisperDecoding, gigaam: GigaAMTranscriber = GigaAMTranscriber()) {
         self.whisper = whisper
+        self.gigaam = gigaam
     }
 
     private let queue = DispatchQueue(label: "spelt.router", qos: .userInitiated)

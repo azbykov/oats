@@ -104,6 +104,12 @@ const SETTINGS = {
     visible: (c) => !localTranscription(c.settings)
   },
   language: { title: 'Language', page: 'transcription', aliases: ['russian', 'english', 'multilingual'] },
+  'russian-engine': {
+    title: 'Russian speech model',
+    page: 'transcription',
+    aliases: ['gigaam', 'russian', 'русский', 'speech model'],
+    visible: (c) => localTranscription(c.settings) && c.settings.language === 'ru'
+  },
   microphone: { title: 'Microphone', page: 'transcription', aliases: ['mic', 'input', 'headset', 'me'] },
   'system-audio': {
     title: 'Capture system audio',

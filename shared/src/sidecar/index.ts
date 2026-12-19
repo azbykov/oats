@@ -14,6 +14,7 @@ import { runWatchMic } from './watch-mic'
 //   diarize / embed   offline speaker separation (sherpa-onnx)   — diarize.ts
 //   prepare-asr       download + load a whisper.cpp model        — prepare.ts
 //   prepare-dictation download GigaAM and the language detector   — dictate.ts
+//   prepare-gigaam    download GigaAM alone (Russian meetings)     — dictate.ts
 //   listen            streaming local transcription and dictation — listen.ts
 //   transcribe        batch transcription of a recorded WAV      — transcribe.ts
 //   watch-mic         which apps are recording from the mic      — watch-mic.ts
@@ -28,6 +29,8 @@ async function main() {
       return runPrepare(flags(rest))
     case 'prepare-dictation':
       return runPrepareDictation(flags(rest))
+    case 'prepare-gigaam':
+      return runPrepareDictation(flags(rest), true)
     case 'listen':
       return runListen(flags(rest))
     case 'transcribe':

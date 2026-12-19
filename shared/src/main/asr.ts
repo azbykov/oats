@@ -1,10 +1,10 @@
 import { app, BrowserWindow } from 'electron'
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ASR_MODELS, DEFAULT_MODEL, GGML_DIR } from '../common/asr-models'
-import type { AsrEvent, WhisperModel } from '../common/types'
+import { ASR_MODELS, DEFAULT_MODEL, GGML_DIR, GIGAAM_DIR, GIGAAM_FILES } from '../common/asr-models'
+import type { AsrEvent, GigaAMStatus, RussianEngine, WhisperModel } from '../common/types'
 import { audioEngine, audioHelper, NOT_INSTALLED, spawnAudio } from './sidecar'
 import { product } from './product'
 
@@ -45,6 +45,67 @@ export function listModels(): WhisperModel[] {
 
 const broadcast = () => {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('asr:models', listModels())
+}
+
+// ---- GigaAM (Russian) ----
+
+// Russian meetings can go to GigaAM v3 instead of Whisper (docs/asr-ru.md): half the word
+// errors on a Russian webinar and nothing invented over silence. It is the model Russian
+// dictation uses, in the same place, so one download serves both.
+
+/** Every GigaAM file is on disk at its full size. */
+export function gigaamReady() {
+  return GIGAAM_FILES.every((f) => {
+    try {
+      return statSync(join(modelsDir(), ...GIGAAM_DIR, f.name)).size === f.bytes
+    } catch {
+      return false
+    }
+  })
+}
+
+let gigaamDownload: { progress: number; error?: string } | null = null
+
+export function gigaamStatus(): GigaAMStatus {
+  const available = audioHelper() !== null
+  if (gigaamDownload && !gigaamDownload.error) return { available, state: 'downloading', progress: gigaamDownload.progress }
+  return { available, state: gigaamReady() ? 'ready' : 'missing', error: gigaamDownload?.error }
+}
+
+const broadcastGigaAM = () => {
+  const status = gigaamStatus()
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('asr:gigaam', status)
+}
+
+export function prepareGigaAM() {
+  if (gigaamDownload && !gigaamDownload.error) return
+  const proc = spawnAudio(['prepare-gigaam', '--models-dir', modelsDir()])
+  if (!proc) {
+    gigaamDownload = { progress: 0, error: NOT_INSTALLED }
+    return broadcastGigaAM()
+  }
+  gigaamDownload = { progress: 0 }
+  broadcastGigaAM()
+  let stderr = ''
+  let last = 0
+  proc.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)))
+  jsonLines(proc, (e) => {
+    if (e.type !== 'progress' || !gigaamDownload) return
+    gigaamDownload.progress = Number(e.fraction)
+    if (Date.now() - last > 250) {
+      last = Date.now()
+      broadcastGigaAM()
+    }
+  })
+  proc.on('exit', (code) => {
+    gigaamDownload = code === 0 ? null : { progress: 0, error: `Download failed: ${lastStderrLine(stderr)}` }
+    broadcastGigaAM()
+  })
+}
+
+/** What the audio helper is told to use for Russian: GigaAM only once it's on disk. */
+export function russianEngineFor(language: string, engine: RussianEngine): RussianEngine {
+  return language === 'ru' && engine === 'gigaam' && gigaamReady() ? 'gigaam' : 'whisper'
 }
 
 /** Splits a child's stdout into JSON lines; anything that isn't JSON is log noise. */
@@ -174,7 +235,7 @@ let listener: {
   model: string
   ready: Promise<void>
   loaded: boolean
-  /** The meeting's settings last sent, `language|words`. */
+  /** The meeting's settings last sent, `language|words|engine`. */
   meeting: string | null
   sender: Electron.WebContents | null
 } | null = null
@@ -223,6 +284,8 @@ function spawnListener(model: string): Promise<void> {
         return resolve()
       }
       if (e.type === 'dictation-result') return settleDictation(e)
+      // GigaAM couldn't load: the meeting carries on with Whisper.
+      if (e.type === 'engine') return console.warn(`Russian meetings fall back to Whisper: ${String(e.message ?? '')}`)
       if (typeof e.type === 'string' && e.type.startsWith('dictation')) return dictationEvents?.(e)
       const target = current.sender
       if (target && !target.isDestroyed()) target.send('asr:event', e as AsrEvent)
@@ -260,12 +323,16 @@ function spawnListener(model: string): Promise<void> {
   return current.ready
 }
 
-/** words: also return word timings for system audio, used to split lines by speaker. */
+/**
+ * words: also return word timings for system audio, used to split lines by speaker.
+ * russianEngine: a Russian meeting goes to GigaAM when it's "gigaam" and the model is on disk.
+ */
 export async function startListener(
   model: string,
   language: string,
   words: boolean,
-  sender: Electron.WebContents
+  sender: Electron.WebContents,
+  russianEngine: RussianEngine = 'whisper'
 ): Promise<void> {
   // Loading alongside the prewarm would compile the same model twice; the renderer
   // keeps the audio until the listener is ready.
@@ -278,10 +345,11 @@ export async function startListener(
   }
   const current = listener
   current.sender = sender
-  const meeting = `${language}|${words}`
+  const engine = russianEngineFor(language, russianEngine)
+  const meeting = `${language}|${words}|${engine}`
   if (current.meeting !== meeting) {
     current.meeting = meeting
-    control({ type: 'meeting', language, wordsChannels: words ? [1] : [] })
+    control({ type: 'meeting', language, wordsChannels: words ? [1] : [], russianEngine: engine })
   }
   return current.ready
 }

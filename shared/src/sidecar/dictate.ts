@@ -1,22 +1,21 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import type { WhisperContext } from '@fugood/whisper.node'
-import { ASR_MODELS, GGML_DIR } from '../common/asr-models'
-import { splitAtPauses, SAMPLE_RATE } from '../common/spelt'
+import { ASR_MODELS, GGML_DIR, GIGAAM_BASE, GIGAAM_DIR as GIGAAM_PATH, GIGAAM_FILES } from '../common/asr-models'
+import { SAMPLE_RATE } from '../common/spelt'
 import {
   CLIError,
   download,
   emit,
   floatToInt16,
-  loadSherpa,
   loadWhisper,
   readWav,
   releaseWhisper,
   requireFlag
 } from './common'
+import { gigaamText, type Recognizer, type SharedGigaAM } from './gigaam'
 
 // Dictation's recognition in the Node sidecar (Windows): the twin of what SpeltCore does
 // inside the Swift `listen` (native/audio/Sources/OatsAudio/Dictate.swift), minus the keys,
@@ -32,16 +31,7 @@ import {
 //          {type: "dictation-result", id, text, language, engine, ms} or {type: "dictation-result", id, error}
 //          (id is null for the self test)
 
-/** GigaAM v3 with punctuation: the same files, place and checksums as SpeltCore's ModelManager. */
-const GIGAAM_BASE =
-  'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/'
-const GIGAAM_DIR = join('sherpa', 'gigaam-v3-ru')
-const GIGAAM_FILES = [
-  { name: 'tokens.txt', sha256: '39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7', bytes: 13_354 },
-  { name: 'decoder.onnx', sha256: '38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4', bytes: 4_600_132 },
-  { name: 'joiner.onnx', sha256: '602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c', bytes: 2_712_896 },
-  { name: 'encoder.int8.onnx', sha256: '369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf', bytes: 224_570_820 }
-]
+const GIGAAM_DIR = join(...GIGAAM_PATH)
 
 /** The language detector: whisper.cpp's base, which Settings → Transcription lists too. */
 const DETECTOR = ASR_MODELS.whispercpp.find((m) => m.id === 'ggml-base-q5_1')!
@@ -78,8 +68,6 @@ export interface DictationConfig {
 /** Runs a dictation through the meeting's Whisper, ahead of its queue; resolves with the text. */
 export type SharedWhisper = (samples: Float32Array, language: 'ru' | 'en') => Promise<string>
 
-type SherpaModule = Awaited<ReturnType<typeof loadSherpa>>
-type Recognizer = Awaited<ReturnType<SherpaModule['OfflineRecognizer']['createAsync']>>
 
 export class Dictation {
   private config: DictationConfig = { enabled: false }
@@ -93,7 +81,9 @@ export class Dictation {
 
   constructor(
     private modelsDir: string,
-    private whisper: SharedWhisper
+    private whisper: SharedWhisper,
+    /** The GigaAM Russian meetings use too, so the model is loaded once. */
+    private shared: SharedGigaAM
   ) {}
 
   private status(status: string, extra: Record<string, unknown> = {}) {
@@ -121,37 +111,19 @@ export class Dictation {
   }
 
   private async load() {
-    const sherpa = await loadSherpa()
-    const dir = join(this.modelsDir, GIGAAM_DIR)
     const [gigaam, detector] = await Promise.all([
-      this.gigaam ??
-        sherpa.OfflineRecognizer.createAsync({
-          featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
-          modelConfig: {
-            transducer: {
-              encoder: join(dir, 'encoder.int8.onnx'),
-              decoder: join(dir, 'decoder.onnx'),
-              joiner: join(dir, 'joiner.onnx')
-            },
-            tokens: join(dir, 'tokens.txt'),
-            numThreads: Math.max(2, Math.min(6, availableParallelism() - 2)),
-            provider: 'cpu',
-            modelType: 'nemo_transducer',
-            debug: 0
-          },
-          decodingMethod: 'greedy_search'
-        }),
+      this.gigaam ?? this.shared.need('dictation'),
       this.detector ?? loadWhisper(detectorPath(this.modelsDir))
     ])
     this.gigaam = gigaam
     this.detector = detector
-    // Warm-up: the first run allocates ONNX Runtime's buffers.
-    await this.decodeGigaAM(new Float32Array(SAMPLE_RATE)).catch(() => {})
     if (!this.config.enabled) this.unload()
   }
 
   private unload() {
-    this.gigaam = null // sherpa-onnx frees it when collected
+    // Russian meetings may still use GigaAM; it goes when neither needs it.
+    this.gigaam = null
+    this.shared.release('dictation')
     if (this.detector) releaseWhisper(this.detector).catch(() => {})
     this.detector = null
   }
@@ -170,18 +142,8 @@ export class Dictation {
   }
 
   private async decodeGigaAM(samples: Float32Array): Promise<string> {
-    const gigaam = this.gigaam
-    if (!gigaam) throw new Error('dictation is not ready')
-    const parts: string[] = []
-    // GigaAM is trained on short utterances; longer clips are cut at pauses.
-    for (const [from, to] of splitAtPauses(samples, 20)) {
-      const stream = gigaam.createStream()
-      // A short tail of silence keeps the last word from being cut.
-      stream.acceptWaveform({ samples: padded(samples.subarray(from, to), 4_800, 0), sampleRate: SAMPLE_RATE })
-      const { text } = await gigaam.decodeAsync(stream)
-      if (text?.trim()) parts.push(text.trim())
-    }
-    return parts.join(' ')
+    if (!this.gigaam) throw new Error('dictation is not ready')
+    return gigaamText(this.gigaam, samples)
   }
 
   recognise(samples: Float32Array, language = this.config.language ?? 'auto') {
@@ -224,14 +186,16 @@ async function sha256(path: string) {
 }
 
 //   oats-audio prepare-dictation --models-dir <dir>
+//   oats-audio prepare-gigaam --models-dir <dir>     (GigaAM alone, for Russian meetings)
 //     stdout — {type: "progress", stage: "download", fraction} … {type: "ready"}
 // Downloads what dictation needs besides the meeting model: GigaAM (checked against its
 // SHA-256) and Whisper base for telling Russian from English.
-export async function runPrepareDictation(f: Record<string, string>) {
+export async function runPrepareDictation(f: Record<string, string>, gigaamOnly = false) {
   const modelsDir = requireFlag(f, 'models-dir')
+  const needDetector = !gigaamOnly && !existsSync(detectorPath(modelsDir))
   const detectorBytes = 60_000_000
   const todo = GIGAAM_FILES.filter((file) => size(join(modelsDir, GIGAAM_DIR, file.name)) !== file.bytes)
-  const total = todo.reduce((n, file) => n + file.bytes, 0) + (existsSync(detectorPath(modelsDir)) ? 0 : detectorBytes)
+  const total = todo.reduce((n, file) => n + file.bytes, 0) + (needDetector ? detectorBytes : 0)
   let done = 0
   let last = -1
   const progress = (bytes: number) => {
@@ -241,7 +205,7 @@ export async function runPrepareDictation(f: Record<string, string>) {
     emit({ type: 'progress', stage: 'download', fraction: pct / 100 })
   }
 
-  if (!existsSync(detectorPath(modelsDir))) {
+  if (needDetector) {
     await download(DETECTOR.url!, detectorPath(modelsDir), (fraction) => progress(fraction * detectorBytes))
     done += detectorBytes
   }

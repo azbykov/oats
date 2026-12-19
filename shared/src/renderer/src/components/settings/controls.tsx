@@ -1,6 +1,7 @@
 import { Bot } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { CliModel, CliStatus, SemanticStatus, WhisperModel } from '../../../../common/types'
+import { GIGAAM_SIZE } from '../../../../common/asr-models'
+import type { CliModel, CliStatus, GigaAMStatus, RussianEngine, SemanticStatus, WhisperModel } from '../../../../common/types'
 import { isMac, thisComputer } from '../../lib/platform'
 import { Button } from '../ui'
 import { Row } from './kit'
@@ -146,6 +147,75 @@ export function WhisperModels({ selected, onSelect }: { selected: string; onSele
                 e.stopPropagation()
                 onSelect(m.id)
                 window.oats.downloadWhisperModel(m.id)
+              }}
+            >
+              Download
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The engine for meetings in Russian: GigaAM (downloaded here if missing) or the Whisper model. */
+export function RussianEngines({ selected, onSelect }: { selected: RussianEngine; onSelect: (e: RussianEngine) => void }) {
+  const [gigaam, setGigaam] = useState<GigaAMStatus | null>(null)
+  useEffect(() => {
+    window.oats.gigaamStatus().then(setGigaam)
+    return window.oats.onGigaAMStatus(setGigaam)
+  }, [])
+  if (!gigaam) return null
+
+  const options: { id: RussianEngine; label: string; size?: string; hint: string }[] = [
+    {
+      id: 'gigaam',
+      label: 'GigaAM v3',
+      size: GIGAAM_SIZE,
+      hint: 'About half the mistakes of Whisper on Russian speech, and it never makes up phrases over silence. Runs on the processor; the same model as Russian typing.'
+    },
+    { id: 'whisper', label: 'Whisper', hint: 'The Whisper model chosen above.' }
+  ]
+  return (
+    <div className="flex flex-col gap-1">
+      {options.map((o) => (
+        <div
+          key={o.id}
+          onClick={() => onSelect(o.id)}
+          className={`flex cursor-default items-center gap-3 rounded-xl border px-3 py-2 ${selected === o.id ? 'border-ink-accent bg-fill-accent-soft' : 'border-hairline hover:bg-fill-soft'}`}
+        >
+          <input type="radio" readOnly checked={selected === o.id} className="accent-[var(--fill-accent)]" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-ink-primary">
+              {o.label} {o.size && <span className="font-normal text-ink-tertiary">· {o.size}</span>}
+            </div>
+            <div className="text-[12px] text-ink-tertiary">{o.hint}</div>
+            {o.id === 'gigaam' && gigaam.state === 'downloading' && (
+              <div className="mt-1.5 flex items-center gap-2">
+                <div className="h-1 flex-1 overflow-hidden rounded-full bg-fill-soft">
+                  <div
+                    className="h-full rounded-full bg-fill-accent transition-[width]"
+                    style={{ width: `${Math.round((gigaam.progress ?? 0) * 100)}%` }}
+                  />
+                </div>
+                <span className="text-[11px] text-ink-tertiary tabular-nums">{Math.round((gigaam.progress ?? 0) * 100)}%</span>
+              </div>
+            )}
+            {o.id === 'gigaam' && gigaam.error && <div className="mt-1 text-[12px] text-ink-danger">{gigaam.error}</div>}
+            {o.id === 'gigaam' && selected === 'gigaam' && gigaam.state === 'missing' && !gigaam.error && (
+              <div className="mt-1 text-[12px] text-ink-secondary">Until it’s downloaded, meetings use Whisper.</div>
+            )}
+          </div>
+          {o.id === 'gigaam' && gigaam.state === 'ready' && <span className="text-[12px] text-ink-accent">Downloaded</span>}
+          {o.id === 'gigaam' && gigaam.state === 'missing' && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!gigaam.available}
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelect('gigaam')
+                window.oats.downloadGigaAM()
               }}
             >
               Download
