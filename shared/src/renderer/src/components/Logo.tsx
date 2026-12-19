@@ -113,6 +113,127 @@ export function GrainSpinner({ className = 'size-4' }: { className?: string }) {
 }
 
 
+// GrainStatus's shapes. Each is one stroke of eight cubics from the same start, so CSS can
+// morph `d` from one to another: the grain opens at its tip and unrolls into a tick, or pinches
+// in at its diagonals into a cross.
+type Pt = [number, number]
+type Seg = [Pt, Pt, Pt]
+
+const TILT = (-32 * Math.PI) / 180
+const turn = ([x, y]: Pt): Pt => [32 + x * Math.cos(TILT) - y * Math.sin(TILT), 32 + x * Math.sin(TILT) + y * Math.cos(TILT)]
+const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+
+/** The grain's outline (rx 11, ry 21, turned -32°) from its top tip, counterclockwise, left open there. */
+function grainShape(): [Pt, Seg[]] {
+  const k = (4 / 3) * Math.tan(Math.PI / 16)
+  const at = (t: number): Pt => [-11 * Math.sin(t), -21 * Math.cos(t)]
+  const tangent = (t: number): Pt => [-11 * Math.cos(t), 21 * Math.sin(t)]
+  const segs: Seg[] = []
+  for (let i = 0; i < 8; i++) {
+    const [t0, t1] = [(i * Math.PI) / 4, ((i + 1) * Math.PI) / 4]
+    const [a, b, da, db] = [at(t0), at(t1), tangent(t0), tangent(t1)]
+    segs.push([turn([a[0] + k * da[0], a[1] + k * da[1]]), turn([b[0] - k * db[0], b[1] - k * db[1]]), turn(b)])
+  }
+  return [turn(at(0)), segs]
+}
+
+/** One cubic cut into n pieces of equal t. */
+function split(a: Pt, b: Pt, c: Pt, d: Pt, n: number): Seg[] {
+  const out: Seg[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const t = 1 / (n - i)
+    const [ab, bc, cd] = [lerp(a, b, t), lerp(b, c, t), lerp(c, d, t)]
+    const [abc, bcd] = [lerp(ab, bc, t), lerp(bc, cd, t)]
+    const m = lerp(abc, bcd, t)
+    out.push([ab, abc, m])
+    ;[a, b, c] = [m, bcd, cd]
+  }
+  out.push([b, c, d])
+  return out
+}
+const line = (a: Pt, b: Pt, n: number) => split(a, lerp(a, b, 1 / 3), lerp(a, b, 2 / 3), b, n)
+
+/** A short straight stroke down to the elbow, then a long one bowed a little, like a pen's. */
+function tickShape(): [Pt, Seg[]] {
+  const [s, v, t]: Pt[] = [
+    [20.5, 32.5],
+    [28, 40.5],
+    [44, 21.5]
+  ]
+  return [s, [...line(s, v, 4), ...split(v, [32, 34.5], [37.5, 27], t, 4)]]
+}
+
+/** Four arms out of the middle; the grain's sides go to the tips, its diagonals to the middle. */
+function crossShape(): [Pt, Seg[]] {
+  const o: Pt = [32, 32]
+  const [a, b, c, d]: Pt[] = [
+    [23, 23],
+    [41, 23],
+    [41, 41],
+    [23, 41]
+  ]
+  const tips = [a, o, d, o, c, o, b, o, a]
+  return [a, tips.slice(0, 8).flatMap((p, i) => line(p, tips[i + 1], 1))]
+}
+
+const pathOf = ([start, segs]: [Pt, Seg[]]) => {
+  const n = (p: Pt) => `${+p[0].toFixed(2)} ${+p[1].toFixed(2)}`
+  return `path("M${n(start)}${segs.map((s) => `C${s.map(n).join(' ')}`).join('')}")`
+}
+const GRAIN_PATHS = { grain: pathOf(grainShape()), tick: pathOf(tickShape()), cross: pathOf(crossShape()) }
+
+export type GrainState = 'idle' | 'working' | 'ok' | 'fail'
+
+const GRAIN_LABELS: Record<GrainState, string> = { idle: 'Not set up', working: 'Checking', ok: 'Done', fail: 'Needs fixing' }
+
+/** GrainThinking's pencil: graphite on paper, a little grainy. */
+function PencilFilter({ id }: { id: string }) {
+  return (
+    <filter id={id} x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.2" numOctaves="1" seed="5" result="grain" />
+      <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.6 0 0 0 1.6" result="grainAlpha" />
+      <feComposite in="SourceGraphic" in2="grainAlpha" operator="in" />
+    </filter>
+  )
+}
+
+/**
+ * A check's state as the grain: its grey outline while idle; while working it rocks gently and
+ * GrainThinking's green pencil hatches it in and rubs it out again, never fading away; and when
+ * the check settles the grain turns into a green tick (and pops) or a red cross (and shakes). It
+ * starts as the grain on mount too, so a finished list still plays. styles.css has the motion
+ * (.grain-status).
+ */
+export function GrainStatus({ state, className = 'size-4' }: { state: GrainState; className?: string }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  // Painted as the grain first, then moved to the state, so the morph runs on mount.
+  const [shown, setShown] = useState<GrainState>('idle')
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setShown(state))))
+    return () => cancelAnimationFrame(frame)
+  }, [state])
+  const d = shown === 'ok' ? GRAIN_PATHS.tick : shown === 'fail' ? GRAIN_PATHS.cross : GRAIN_PATHS.grain
+  return (
+    <svg viewBox="12 12 40 40" className={`grain-status ${className}`} data-state={shown} role="img" aria-label={GRAIN_LABELS[state]}>
+      <defs>
+        <clipPath id={`${id}-oval`}>
+          <ellipse cx="32" cy="32" rx="11" ry="21" />
+        </clipPath>
+        <PencilFilter id={`${id}-pencil`} />
+      </defs>
+      <g className="grain-status-body">
+        <g className="grain-status-pencil" transform="rotate(-32 32 32)" clipPath={`url(#${id}-oval)`}>
+          <path className="grain-status-fill" d={PENCIL_FILL} pathLength={1} filter={`url(#${id}-pencil)`} />
+        </g>
+        <g transform="rotate(-32 32 32)">
+          <path className="grain-status-groove" d="M32 21v22" />
+        </g>
+        <path className="grain-status-shape" style={{ d }} />
+      </g>
+    </svg>
+  )
+}
+
 /**
  * The grain while the assistant thinks, drawn flat by hand: a fine pen goes round the oval, a
  * green pencil fills it in with even strokes, the pen adds the groove, and it all fades to start
@@ -128,16 +249,7 @@ export function GrainThinking({ className = 'size-4' }: { className?: string }) 
         <clipPath id={`${id}-oval`}>
           <ellipse cx="32" cy="32" rx="11" ry="21" />
         </clipPath>
-        <filter id={`${id}-pencil`} x="-10%" y="-10%" width="120%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="1.2" numOctaves="1" seed="5" result="grain" />
-          <feColorMatrix
-            in="grain"
-            type="matrix"
-            values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.6 0 0 0 1.6"
-            result="grainAlpha"
-          />
-          <feComposite in="SourceGraphic" in2="grainAlpha" operator="in" />
-        </filter>
+        <PencilFilter id={`${id}-pencil`} />
       </defs>
       <g className="grain-thinking-all" transform="rotate(-32 32 32)">
         <g clipPath={`url(#${id}-oval)`}>

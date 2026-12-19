@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Circle, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PermissionKind } from '../../../common/types'
 import { isMac, thisComputer } from '../lib/platform'
@@ -15,17 +15,23 @@ import {
 } from '../lib/setup'
 import { useStore } from '../lib/store'
 import { AccountsSettings } from './Accounts'
-import { GrainSpinner } from './Logo'
+import { GrainStatus, type GrainState } from './Logo'
 import { PermissionRow } from './Permissions'
 import { ExtLink, input, WhisperModels } from './settings/controls'
 import { Button, IconButton } from './ui'
 import { localTranscription, product } from '../lib/product'
 
-function StateIcon({ state, required = true }: { state: CheckState | null; required?: boolean }) {
-  if (state === 'ok') return <Check size={14} className="text-ink-accent" />
-  if (state === 'working' || state === 'checking') return <GrainSpinner className="size-3.5 text-ink-tertiary" />
-  if (state === 'todo' && required) return <CircleAlert size={14} className="text-ink-danger" />
-  return <Circle size={14} className="text-ink-tertiary" />
+/** The grain: it turns into a tick when the check passes and a cross when a required one fails. */
+function StateIcon({ state, required = true, className = 'size-4' }: { state: CheckState | null; required?: boolean; className?: string }) {
+  const grain: GrainState =
+    state === 'ok'
+      ? 'ok'
+      : state === 'working' || state === 'checking'
+        ? 'working'
+        : state === 'todo' && required
+          ? 'fail'
+          : 'idle'
+  return <GrainStatus state={grain} className={className} />
 }
 
 /** Every check with a way to fix it: Settings → Setup and the wizard's last step. */
@@ -78,7 +84,7 @@ export function SetupCard() {
   return (
     <div className="mx-2 mb-2 rounded-xl border border-hairline bg-surface-elevated p-3 shadow-sm">
       <div className="flex items-start gap-2.5">
-        <CircleAlert size={15} className="mt-0.5 shrink-0 text-ink-danger" />
+        <GrainStatus state="fail" className="mt-px size-[17px] shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium text-ink-strong">{product.name} needs attention</div>
           <div className="text-[12px] leading-snug text-ink-tertiary">
