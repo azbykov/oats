@@ -44,3 +44,19 @@ export const DEFAULT_MODEL: Record<AudioEngine, string> = {
 
 /** whisper.cpp models are stored as <models dir>/ggml/<id>.bin. */
 export const GGML_DIR = 'ggml'
+
+/**
+ * GigaAM v3 with punctuation, for Russian dictation and Russian meetings: the same files, place
+ * and checksums as SpeltCore's ModelManager, so Swift and Node share one download.
+ */
+export const GIGAAM_BASE =
+  'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/'
+/** Under the models dir. */
+export const GIGAAM_DIR = ['sherpa', 'gigaam-v3-ru'] as const
+export const GIGAAM_FILES = [
+  { name: 'tokens.txt', sha256: '39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7', bytes: 13_354 },
+  { name: 'decoder.onnx', sha256: '38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4', bytes: 4_600_132 },
+  { name: 'joiner.onnx', sha256: '602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c', bytes: 2_712_896 },
+  { name: 'encoder.int8.onnx', sha256: '369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf', bytes: 224_570_820 }
+]
+export const GIGAAM_SIZE = '232 MB'

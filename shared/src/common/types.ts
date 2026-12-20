@@ -162,6 +162,12 @@ export interface Note {
   folderIds: string[]
   attendees: Attendee[]
   calendarEventId?: string
+  /** The recurring series of that calendar event (`CalendarEvent.seriesId`), kept for folder rules. */
+  seriesId?: string
+  /** Folders the user won't have this note in: suggestions turned down, or taken out of by hand. */
+  dismissedFolderSuggestions?: string[]
+  /** What the model made of the meeting once its notes were written: kind, sensitivity, a folder. */
+  classification?: NoteClassification
   /** Template picked when the note was started (e.g. from the meeting card). */
   templateId?: string
   createdAt: string
@@ -173,6 +179,67 @@ export interface Folder {
   id: string
   name: string
   icon?: string
+  createdAt: string
+  /** Recurring meetings whose new notes are added to this folder by themselves. */
+  seriesRules?: SeriesRule[]
+  /** Series the user said no to adding here: the question isn't asked again. */
+  declinedSeries?: string[]
+}
+
+/** The kinds of meeting the model tells apart (Granola's list). */
+export const MEETING_TYPES = [
+  'internal_team_sync',
+  'one_on_one',
+  'strategy_or_planning',
+  'decision_or_problem_solving',
+  'review_or_retro',
+  'sales_or_prospect',
+  'customer_success',
+  'external_communications',
+  'user_research',
+  'recruiting',
+  'people_or_hr',
+  'governance_or_board',
+  'learning_or_knowledge'
+] as const
+export type MeetingType = (typeof MEETING_TYPES)[number]
+
+/** The model's answer about one meeting (docs/agent/folders.md, stage 3). */
+export interface FolderVerdict {
+  /** One of the folders it was shown, or null. */
+  folderId: string | null
+  /** A name for a new folder, when none fits and the meeting clearly belongs to something ongoing. */
+  newFolder?: string
+  meetingType?: MeetingType
+  /** Pay, performance, health, dismissal, legal, M&A, investigations. */
+  sensitive: boolean
+  /** One short line, shown with the suggestion. */
+  reason: string
+}
+
+export interface NoteClassification extends FolderVerdict {
+  at: string
+  /** What the user did with the folder in it; it is asked for once per note. */
+  status: 'pending' | 'accepted' | 'dismissed'
+}
+
+/** What the model is shown to pick a folder: no names of people, only their mail domains. */
+export interface FolderRequest {
+  title: string
+  date: string
+  domains: string[]
+  /** The written notes, or the start of the transcript when there are none. */
+  summary: string
+  folders: { id: string; name: string; recent: string[] }[]
+}
+
+/** "Put the next meetings of this series into the folder." */
+export interface SeriesRule {
+  seriesId: string
+  /** The meeting's title when the rule was made, for the list of rules. */
+  title: string
+  /** Calendar event ids of meetings the user took out of the folder: the rule leaves them alone. */
+  skip: string[]
   createdAt: string
 }
 
@@ -208,6 +275,8 @@ export interface CalendarEvent {
   allDay?: boolean
   /** Colour of the calendar the event comes from (connected accounts only). */
   color?: string
+  /** Shared by every occurrence of a recurring meeting (its iCalendar UID); absent for one-off events. */
+  seriesId?: string
 }
 
 /** Events from every calendar source; a failing source is reported without hiding the others. */
@@ -339,6 +408,8 @@ export interface Settings {
   deepgramApiKey: string
   model: string
   language: string
+  /** Meetings in Russian ("ru"): GigaAM v3, or the Whisper model above. */
+  russianEngine: RussianEngine
   icsUrl: string
   theme: Theme
   userName: string
@@ -365,7 +436,91 @@ export interface Settings {
   menuBarMeeting: boolean
   /** A small capsule at the screen's right edge while a note is transcribed and the app isn't in front. */
   liveIndicator: boolean
+  /** Hold a key, speak, and the text is typed where the cursor is (Apple Silicon). */
+  dictation: boolean
+  dictationKey: DictationKey
+  /** "auto" tells Russian from English for each dictation. */
+  dictationLanguage: 'auto' | 'ru' | 'en'
+  dictationSounds: boolean
+  /** How many days dictations stay in the history: 0 keeps none, null keeps them all. */
+  dictationHistoryDays: number | null
+  /** Names and terms spelled the user's way, whatever the model heard. */
+  dictationDictionary: DictationTerm[]
+  /** Say a phrase, and this text is typed instead. */
+  dictationReplacements: DictationReplacement[]
+  /** Capital letters and punctuation for each kind of app. */
+  dictationStyles: Record<DictationAppKind, DictationStyle>
+  /** A note in no folder suggests one from past notes: same series, same title, the same people. */
+  suggestFolders: boolean
+  /** Recurring meetings the user said no to a folder of their own for. */
+  declinedSeriesFolders: string[]
 }
+
+/** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
+export type RussianEngine = 'gigaam' | 'whisper'
+
+/** GigaAM, the Russian speech model meetings and dictation share, as Settings → Transcription shows it. */
+export interface GigaAMStatus {
+  /** This computer's audio helper can run it. */
+  available: boolean
+  state: 'missing' | 'downloading' | 'ready'
+  progress?: number
+  error?: string
+}
+
+export interface DictationTerm {
+  term: string
+  heardAs: string[]
+}
+
+export interface DictationReplacement {
+  say: string
+  text: string
+}
+
+/** The kinds of app a style is chosen for (SpeltCore AppCategory); everything else is typed as heard. */
+export type DictationAppKind = 'email' | 'work' | 'personal' | 'ai'
+
+/** Granola's four styles: they change capital letters and punctuation, never words (SpeltCore TextStyle). */
+export type DictationStyle = 'formal' | 'casual' | 'very_casual' | 'excited'
+
+/** One typed dictation, as kept in the history. */
+export interface DictationEntry {
+  id: string
+  createdAt: string
+  /** What was typed, after the dictionary, replacements and style. */
+  text: string
+  language?: string
+  engine?: string
+  /** How long the recording was. */
+  audioMs?: number
+  /** The app it went into. */
+  app?: string
+  appId?: string
+}
+
+/** The modifier held to dictate; same names as Spelt's (SpeltCore HoldKey). */
+export type DictationKey = 'rightOption' | 'rightCommand' | 'fn'
+
+/**
+ * Dictation as the settings page shows it. "starting": the Whisper model is loading;
+ * "loading": GigaAM and the language detector are; "missing": they need downloading.
+ */
+export interface DictationStatus {
+  /** Apple Silicon with the native audio helper; nowhere else for now. */
+  available: boolean
+  state: 'off' | 'starting' | 'loading' | 'ready' | 'missing' | 'downloading' | 'error'
+  progress?: number
+  message?: string
+  /** Accessibility is granted to the app: without it the key can't be watched or text typed. */
+  accessibility: boolean
+}
+
+/** What the dictation pill shows; sent by main to its window. */
+export type DictationPillView =
+  | { mode: 'recording'; locked: boolean }
+  | { mode: 'transcribing' }
+  | { mode: 'message'; text: string }
 
 export interface ChatMessage {
   role: 'user' | 'assistant'

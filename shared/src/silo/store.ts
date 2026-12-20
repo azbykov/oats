@@ -7,11 +7,14 @@ import type {
   ChatRecord,
   ChatTurn,
   DataOp,
+  DictationEntry,
   Folder,
   Note,
+  NoteClassification,
   NoteRecord,
   Panel,
   Recipe,
+  SeriesRule,
   Settings,
   Template,
   TranscriptSegment
@@ -50,6 +53,9 @@ CREATE TABLE IF NOT EXISTS notes (
   speakers TEXT,
   recorded_ms INTEGER,
   calendar_event_id TEXT,
+  series_id TEXT,
+  dismissed_folders TEXT,
+  classification TEXT,
   template_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -62,7 +68,9 @@ CREATE TABLE IF NOT EXISTS folders (
   position INTEGER NOT NULL,
   name TEXT NOT NULL,
   icon TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  series_rules TEXT,
+  declined_series TEXT
 );
 
 -- No foreign key to folders: the renderer drops a deleted folder from its notes itself.
@@ -194,10 +202,40 @@ END;
 CREATE TRIGGER IF NOT EXISTS segments_fts_delete AFTER DELETE ON transcript_segments BEGIN
   INSERT INTO segments_fts (segments_fts, rowid, text) VALUES ('delete', old.seq, old.text);
 END;
+
+-- What was dictated into other apps (main/dictation.ts): the text as typed, kept as long as the
+-- user chose. No audio.
+CREATE TABLE IF NOT EXISTS dictations (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  text TEXT NOT NULL,
+  language TEXT,
+  engine TEXT,
+  audio_ms INTEGER,
+  app TEXT,
+  app_id TEXT
+);
+CREATE INDEX IF NOT EXISTS dictations_created ON dictations (created_at DESC);
 `
 
 type Db = Database.Database
 let db: Db | undefined
+
+/** Columns added after a table was first created: CREATE TABLE IF NOT EXISTS leaves older files without them. */
+const ADDED_COLUMNS: [table: string, column: string, type: string][] = [
+  ['notes', 'series_id', 'TEXT'],
+  ['notes', 'dismissed_folders', 'TEXT'],
+  ['notes', 'classification', 'TEXT'],
+  ['folders', 'series_rules', 'TEXT'],
+  ['folders', 'declined_series', 'TEXT']
+]
+
+function addMissingColumns(d: Db) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const columns = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    if (!columns.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+}
 
 /**
  * Opens the database in the given userData folder. A file that can't be opened is left
@@ -322,6 +360,7 @@ function open() {
   try {
     d.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
     d.exec(SCHEMA)
+    addMissingColumns(d)
     db = d
     if (encrypted) putMeta('encrypted-at', encrypted)
     importLegacyJson(d)
@@ -371,12 +410,13 @@ function putNote(n: NoteRecord) {
   const d = open()
   d.prepare(
     `INSERT INTO notes (id, title, notes_html, notes_markdown, attendees, speakers, recorded_ms, calendar_event_id,
-       template_id, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       series_id, dismissed_folders, classification, template_id, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, notes_html = excluded.notes_html,
        notes_markdown = excluded.notes_markdown, attendees = excluded.attendees, speakers = excluded.speakers,
        recorded_ms = excluded.recorded_ms, calendar_event_id = excluded.calendar_event_id,
-       template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
+       series_id = excluded.series_id, dismissed_folders = excluded.dismissed_folders,
+       classification = excluded.classification, template_id = excluded.template_id, created_at = excluded.created_at, updated_at = excluded.updated_at,
        deleted_at = excluded.deleted_at`
   ).run(
     n.id,
@@ -387,6 +427,9 @@ function putNote(n: NoteRecord) {
     json(n.speakers),
     val(n.recordedMs),
     val(n.calendarEventId),
+    val(n.seriesId),
+    json(n.dismissedFolderSuggestions),
+    json(n.classification),
     val(n.templateId),
     n.createdAt,
     n.updatedAt,
@@ -424,10 +467,13 @@ function putFolders(folders: Folder[]) {
     JSON.stringify(folders.map((f) => f.id))
   )
   const upsert = d.prepare(
-    `INSERT INTO folders (id, position, name, icon, created_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET position = excluded.position, name = excluded.name, icon = excluded.icon`
+    `INSERT INTO folders (id, position, name, icon, created_at, series_rules, declined_series) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET position = excluded.position, name = excluded.name, icon = excluded.icon,
+       series_rules = excluded.series_rules, declined_series = excluded.declined_series`
   )
-  folders.forEach((f, i) => upsert.run(f.id, i, f.name, val(f.icon), f.createdAt))
+  folders.forEach((f, i) =>
+    upsert.run(f.id, i, f.name, val(f.icon), f.createdAt, json(f.seriesRules), json(f.declinedSeries))
+  )
 }
 
 function putList(table: 'templates' | 'recipes', items: (Template | Recipe)[]) {
@@ -615,6 +661,9 @@ function loadData(): AppData {
       folderIds: folderIds.get(id) ?? [],
       attendees: parse(r.attendees, []),
       ...(r.calendar_event_id != null && { calendarEventId: r.calendar_event_id as string }),
+      ...(r.series_id != null && { seriesId: r.series_id as string }),
+      ...(r.dismissed_folders != null && { dismissedFolderSuggestions: parse<string[]>(r.dismissed_folders, []) }),
+      ...(r.classification != null && { classification: parse<NoteClassification | undefined>(r.classification, undefined) }),
       ...(r.template_id != null && { templateId: r.template_id as string }),
       createdAt: r.created_at as string,
       updatedAt: r.updated_at as string,
@@ -625,7 +674,9 @@ function loadData(): AppData {
     id: r.id as string,
     name: r.name as string,
     ...(r.icon != null && { icon: r.icon as string }),
-    createdAt: r.created_at as string
+    createdAt: r.created_at as string,
+    ...(r.series_rules != null && { seriesRules: parse<SeriesRule[]>(r.series_rules, []) }),
+    ...(r.declined_series != null && { declinedSeries: parse<string[]>(r.declined_series, []) })
   }))
 
   const messages = new Map<string, ChatTurn[]>()
@@ -799,6 +850,40 @@ function importLegacyJson(d: Db) {
   renameSync(legacyFile(), `${legacyFile()}.bak`)
 }
 
+function addDictation(e: DictationEntry) {
+  open()
+    .prepare(
+      'INSERT OR REPLACE INTO dictations (id, created_at, text, language, engine, audio_ms, app, app_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(e.id, e.createdAt, e.text, val(e.language), val(e.engine), val(e.audioMs), val(e.app), val(e.appId))
+}
+
+function listDictations(limit = 1000): DictationEntry[] {
+  const rows = open()
+    .prepare('SELECT * FROM dictations ORDER BY created_at DESC LIMIT ?')
+    .all(limit) as Record<string, string | number | null>[]
+  return rows.map((r) => ({
+    id: r.id as string,
+    createdAt: r.created_at as string,
+    text: r.text as string,
+    language: (r.language as string) ?? undefined,
+    engine: (r.engine as string) ?? undefined,
+    audioMs: (r.audio_ms as number) ?? undefined,
+    app: (r.app as string) ?? undefined,
+    appId: (r.app_id as string) ?? undefined
+  }))
+}
+
+function deleteDictations(ids?: string[]) {
+  const d = open()
+  if (!ids) d.exec('DELETE FROM dictations')
+  else transaction(() => ids.forEach((id) => d.prepare('DELETE FROM dictations WHERE id = ?').run(id)))
+}
+
+function pruneDictations(before: string) {
+  open().prepare('DELETE FROM dictations WHERE created_at < ?').run(before)
+}
+
 function closeStore() {
   db?.close()
   db = undefined
@@ -822,5 +907,9 @@ export const api: SiloApi = {
   chunkHash,
   saveChunks,
   loadChunks,
-  clearChunks
+  clearChunks,
+  addDictation,
+  listDictations,
+  deleteDictations,
+  pruneDictations
 }

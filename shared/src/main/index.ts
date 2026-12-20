@@ -21,6 +21,7 @@ import type {
   ChatRequest,
   DataOp,
   EnhanceRequest,
+  FolderRequest,
   MeetingApp,
   MeetingStart,
   NotionSaveRequest,
@@ -39,7 +40,7 @@ import {
   resetCalendarChoices,
   setCalendarEnabled
 } from './accounts'
-import { abort, chat, enhance, listOpenAIModels } from './ai'
+import { abort, chat, classify, enhance, listOpenAIModels } from './ai'
 import { cliStatus, listCodexModels, type CliKind } from './ai-cli'
 import * as asr from './asr'
 import { fetchCalendar } from './calendar'
@@ -53,6 +54,7 @@ import {
   saveToNotion,
   setNotionParent
 } from './integrations'
+import { applyDictation, initDictation } from './dictation'
 import { initIndicator, previewIndicator, refreshIndicator, setIndicatorState } from './indicator'
 import { claimInstance, otherInstance } from './instance'
 import { activeMeetingApps, callMicInputs, followCallMic, setMeetingDetection, type MeetingHandlers } from './meetings'
@@ -323,6 +325,7 @@ function setupIpc() {
     if (data.settings.detectMeetings !== before.detectMeetings)
       setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
     if (data.settings.liveIndicator !== before.liveIndicator) refreshIndicator()
+    applyDictation()
   })
   ipcMain.handle('data:search', (_e, query: string) => searchNotes(query))
   ipcMain.handle('data:search-chats', (_e, query: string) => searchChats(query))
@@ -345,6 +348,7 @@ function setupIpc() {
   ipcMain.handle('ai:chat', (e, id: string, req: ChatRequest) => {
     chat(id, data.settings, req, emitTo(e.sender, id))
   })
+  ipcMain.handle('ai:classify', (_e, req: FolderRequest) => classify(data.settings, req))
   ipcMain.on('ai:abort', (_e, id: string) => abort(id))
   ipcMain.handle('ai:openai-models', () => listOpenAIModels(data.settings.openaiApiKey).catch(() => []))
   ipcMain.handle('ai:cli-status', (_e, kind: CliKind) => cliStatus(kind))
@@ -352,9 +356,11 @@ function setupIpc() {
 
   ipcMain.handle('asr:models', () => asr.listModels())
   ipcMain.on('asr:prepare', (_e, id: string) => asr.prepareModel(id))
+  ipcMain.handle('asr:gigaam', () => asr.gigaamStatus())
+  ipcMain.on('asr:prepare-gigaam', () => asr.prepareGigaAM())
   ipcMain.handle('asr:start', (e, model: string, language: string, words: boolean) => {
     recordings.yieldToLive()
-    return asr.startListener(model, language, words, e.sender)
+    return asr.startListener(model, language, words, e.sender, data.settings.russianEngine)
   })
   ipcMain.handle('asr:loaded', (_e, model: string, language: string, words: boolean) =>
     asr.listenerLoaded(model, language, words)
@@ -367,7 +373,7 @@ function setupIpc() {
   ipcMain.handle('rec:finish', (_e, id: string) => recordings.finish(id))
   ipcMain.handle('rec:diarize', (_e, id: string, maxSpeakers?: number) => recordings.diarize(id, maxSpeakers))
   ipcMain.handle('rec:transcribe', (_e, id: string, words: boolean) =>
-    recordings.transcribe(id, data.settings.whisperModel, data.settings.language, words)
+    recordings.transcribe(id, data.settings.whisperModel, data.settings.language, words, data.settings.russianEngine)
   )
   ipcMain.handle('rec:remove', (_e, id: string) => recordings.remove(id))
   ipcMain.handle('rec:leftovers', () => recordings.leftovers())
@@ -483,6 +489,7 @@ app.whenReady().then(async () => {
   started = true
   if (!features.cloudTranscription || data.settings.transcriptionProvider === 'whisper')
     asr.prewarmModel(data.settings.whisperModel)
+  initDictation({ settings: () => data.settings, theme: () => data.settings.theme })
   setMeetingDetection(data.settings.detectMeetings, meetingHandlers)
   initSemantic((status) => {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send('semantic:status', status)

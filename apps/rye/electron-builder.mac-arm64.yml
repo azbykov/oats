@@ -9,3 +9,8 @@ mac:
   extraResources:
     - from: ../../native/audio/.build/release/oats-audio
       to: oats-audio
+    # sherpa-onnx and ONNX Runtime for GigaAM (dictation); oats-audio finds them beside itself.
+    - from: ../../native/spelt/Vendor/sherpa-onnx/lib/libsherpa-onnx-c-api.dylib
+      to: libsherpa-onnx-c-api.dylib
+    - from: ../../native/spelt/Vendor/sherpa-onnx/lib/libonnxruntime.dylib
+      to: libonnxruntime.dylib

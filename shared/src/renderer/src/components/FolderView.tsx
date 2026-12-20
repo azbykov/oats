@@ -1,4 +1,4 @@
-import { ChevronLeft, Folder, MoreHorizontal, Trash2 } from 'lucide-react'
+import { ChevronLeft, Folder, MoreHorizontal, Repeat, Trash2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
 import { NewNoteButton } from './NewNoteButton'
@@ -8,7 +8,7 @@ import { Button, IconButton, MenuItem, Popover } from './ui'
 export function FolderView({ id }: { id: string }) {
   const folder = useStore((s) => s.data!.folders.find((f) => f.id === id))
   const notes = useStore((s) => s.data!.notes)
-  const { renameFolder, deleteFolder, navigate, back } = useStore.getState()
+  const { renameFolder, deleteFolder, removeSeriesRule, navigate, back } = useStore.getState()
 
   if (!folder) return null
   const inFolder = notes
@@ -60,6 +60,21 @@ export function FolderView({ id }: { id: string }) {
               className="min-w-0 flex-1 bg-transparent font-display text-h1 font-light tracking-[-0.01em] text-ink-strong outline-none"
             />
           </div>
+          {!!folder.seriesRules?.length && (
+            <section className="mb-6">
+              <div className="mb-1 text-[11px] font-medium tracking-wide text-ink-tertiary uppercase">Recurring meetings</div>
+              <p className="mb-2 text-[13px] text-ink-tertiary">New notes of these meetings are added here by themselves.</p>
+              {folder.seriesRules.map((r) => (
+                <div key={r.seriesId} className="flex items-center gap-2 rounded-lg py-1 text-[13px] text-ink-primary">
+                  <Repeat size={14} className="shrink-0 text-ink-tertiary" />
+                  <span className="min-w-0 flex-1 truncate">{r.title}</span>
+                  <Button variant="ghost" size="sm" onClick={() => removeSeriesRule(id, r.seriesId)}>
+                    Turn off
+                  </Button>
+                </div>
+              ))}
+            </section>
+          )}
           <NoteList notes={inFolder} empty="No notes in this folder yet. Add one from a note’s “Add to folder” menu." />
         </div>
       </div>

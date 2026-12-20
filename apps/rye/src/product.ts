@@ -147,7 +147,8 @@ export const product: Product = {
   // A session's audio is health data and lies unencrypted while it is on disk, so no more
   // of it is kept than the work needs: the other side's channel while speakers are being
   // separated, and nothing for rebuilding a transcript that failed live.
-  settings: { keepAudioBackup: false },
+  // Folder suggestions read who was at a session; a therapist turns them on by choice (docs/agent/folders.md).
+  settings: { keepAudioBackup: false, suggestFolders: false },
   // Audio whose transcript couldn't be rebuilt gets three days of retries (a weekend without
   // the model downloaded), then goes: a lost transcript is the smaller harm.
   audioRetentionDays: 3,

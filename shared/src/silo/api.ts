@@ -1,4 +1,4 @@
-import type { AppData, DataOp, Recipe, Settings, Template } from '../common/types'
+import type { AppData, DataOp, DictationEntry, Recipe, Settings, Template } from '../common/types'
 
 // What the main process and the silo (the database's own process) say to each other.
 // The main process sends a request per call and gets one reply; requests are answered in
@@ -52,6 +52,13 @@ export interface SiloApi {
   saveChunks(noteId: string, hash: string, chunks: StoredChunk[]): void
   loadChunks(): StoredChunk[]
   clearChunks(): void
+  /** Dictation history (Settings → Dictation): latest first. */
+  addDictation(entry: DictationEntry): void
+  listDictations(limit?: number): DictationEntry[]
+  /** Without ids, all of them. */
+  deleteDictations(ids?: string[]): void
+  /** Drops dictations made before this time (ISO). */
+  pruneDictations(before: string): void
 }
 
 export type SiloMethod = keyof SiloApi

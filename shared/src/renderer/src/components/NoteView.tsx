@@ -8,10 +8,12 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  FolderInput,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   RefreshCw,
+  Repeat,
   Sparkles,
   Trash2,
   Upload,
@@ -19,7 +21,7 @@ import {
   Users,
   X
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Note, NotionPageRef, Template } from '../../../common/types'
 import { errorMessage } from './Accounts'
 import { streamEnhance } from '../lib/ai'
@@ -27,6 +29,9 @@ import { dayLabel, fullDate, noteTitle, timeLabel, transcriptText } from '../lib
 import { htmlToMarkdown, markAuthorship, markdownToHtml } from '../lib/markdown'
 import { isMac } from '../lib/platform'
 import { stopTranscription } from '../lib/transcription'
+import { ruleFor } from '../lib/series'
+import { classifyNote } from '../lib/classify'
+import { suggestFolder } from '../lib/suggest'
 import { uid, useNote, useStore } from '../lib/store'
 import { ChatDock } from './ChatPanel'
 import { FindField } from './FindField'
@@ -95,6 +100,118 @@ function FolderPicker({ note }: { note: Note }) {
         </>
       )}
     </Popover>
+  )
+}
+
+/** "Put the next meetings of this series here?" right after a note of a recurring meeting went into a folder. */
+function SeriesOfferBar({ note }: { note: Note }) {
+  const offer = useStore((s) => (s.seriesOffer?.noteId === note.id ? s.seriesOffer : null))
+  const folder = useStore((s) => (offer ? s.data!.folders.find((f) => f.id === offer.folderId) : undefined))
+  const answer = useStore((s) => s.answerSeriesOffer)
+  if (!offer || !folder) return null
+  return (
+    <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+      <Repeat size={14} className="shrink-0 text-ink-tertiary" />
+      <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+        Put the next meetings of this series into <span className="font-medium text-ink-primary">{folder.name}</span> too?
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => answer(false)}>
+        No
+      </Button>
+      <Button variant="soft" size="sm" onClick={() => answer(true)}>
+        Yes
+      </Button>
+    </div>
+  )
+}
+
+const SUGGESTION_REASON = {
+  series: 'Another meeting of this series is there',
+  title: 'A meeting with the same title is there',
+  people: 'Most meetings with these people are there'
+} as const
+
+/** "Add to Design?" for a note in no folder, worked out from past notes (lib/suggest.ts). */
+function FolderSuggestionBar({ note, recording }: { note: Note; recording: boolean }) {
+  const enabled = useStore((s) => s.data!.settings.suggestFolders)
+  const declinedSeries = useStore((s) => s.data!.settings.declinedSeriesFolders)
+  const notes = useStore((s) => s.data!.notes)
+  const folders = useStore((s) => s.data!.folders)
+  const events = useStore((s) => s.events)
+  const accounts = useStore((s) => s.accounts)
+  const offering = useStore((s) => s.seriesOffer?.noteId === note.id)
+  // Not while it is being recorded: every new transcript line would redo the sums, and it can wait.
+  const suggestion = useMemo(
+    () =>
+      enabled && !recording && !offering
+        ? suggestFolder(note, { notes, folders, events, ownEmails: accounts.map((a) => a.email), declinedSeries })
+        : null,
+    [enabled, recording, offering, note, notes, folders, events, accounts, declinedSeries]
+  )
+  if (!suggestion) return enabled && !recording && !offering ? <ModelFolderBar note={note} /> : null
+  const { toggleNoteFolder, dismissFolderSuggestion, createSeriesFolder, declineSeriesFolder } = useStore.getState()
+
+  if (suggestion.type === 'new-folder') {
+    return (
+      <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+        <FolderInput size={14} className="shrink-0 text-ink-tertiary" />
+        <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+          Make a folder <span className="font-medium text-ink-primary">{suggestion.name}</span> for this recurring meeting?
+          <span className="text-ink-tertiary"> Its {suggestion.count} notes and the next ones go in.</span>
+        </span>
+        <Button variant="ghost" size="sm" onClick={() => declineSeriesFolder(suggestion.seriesId)}>
+          No
+        </Button>
+        <Button variant="soft" size="sm" onClick={() => createSeriesFolder(suggestion.seriesId, suggestion.name)}>
+          Make folder
+        </Button>
+      </div>
+    )
+  }
+  const folder = folders.find((f) => f.id === suggestion.folderId)
+  if (!folder) return null
+  return (
+    <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+      <FolderInput size={14} className="shrink-0 text-ink-tertiary" />
+      <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+        Add to <span className="font-medium text-ink-primary">{folder.name}</span>?
+        <span className="text-ink-tertiary"> {SUGGESTION_REASON[suggestion.reason]}.</span>
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => dismissFolderSuggestion(note.id, folder.id)}>
+        No
+      </Button>
+      <Button variant="soft" size="sm" onClick={() => toggleNoteFolder(note.id, folder.id)}>
+        Add
+      </Button>
+    </div>
+  )
+}
+
+/** The model's folder for the note (lib/classify.ts), when past notes had none to offer. */
+function ModelFolderBar({ note }: { note: Note }) {
+  const folders = useStore((s) => s.data!.folders)
+  const answer = useStore((s) => s.answerClassification)
+  const c = note.classification
+  if (!c || c.status !== 'pending' || note.folderIds.length) return null
+  const folder = c.folderId ? folders.find((f) => f.id === c.folderId) : undefined
+  if (c.folderId && (!folder || note.dismissedFolderSuggestions?.includes(c.folderId))) return null
+  if (!folder && !c.newFolder) return null
+  return (
+    <div className="mb-6 flex items-center gap-3 rounded-xl border border-hairline bg-surface-elevated px-3 py-2">
+      <Sparkles size={14} className="shrink-0 text-ink-tertiary" />
+      <span className="min-w-0 flex-1 text-[13px] text-ink-secondary">
+        {folder ? 'Add to ' : 'Make a folder '}
+        <span className="font-medium text-ink-primary">{folder ? folder.name : c.newFolder}</span>
+        {folder ? '?' : ' for this meeting?'}
+        {c.reason && <span className="text-ink-tertiary"> {c.reason.replace(/\.?$/, '.')}</span>}
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => answer(note.id, false)}>
+        No
+      </Button>
+      <Button variant="soft" size="sm" onClick={() => answer(note.id, true)}>
+        {folder ? 'Add' : 'Make folder'}
+      </Button>
+    </div>
   )
 }
 
@@ -356,6 +473,8 @@ export function NoteView({ id }: { id: string }) {
       }
       if (!md) throw new Error('Nothing was generated.')
       updatePanel(id, panelId, { markdown: md, html: markAuthorship(markdownToHtml(md), current.notesMarkdown) })
+      // With the notes written, the model can tell which folder the meeting goes in (once per note).
+      void classifyNote(id)
     } catch (err) {
       removePanel(id, panelId)
       setView('mine')
@@ -506,13 +625,17 @@ export function NoteView({ id }: { id: string }) {
             <AttendeesChip note={note} />
             {note.folderIds.map((fid) => {
               const f = useStore.getState().data!.folders.find((x) => x.id === fid)
+              // The folder takes this series by itself: its rule is why the note is here.
+              const byRule = f && note.seriesId && ruleFor(f, note.seriesId)
               return f ? (
                 <Chip key={fid} onClick={() => navigate({ view: 'folder', id: fid })}>
-                  <Folder size={13} /> {f.name}
+                  {byRule ? <Repeat size={13} /> : <Folder size={13} />} {f.name}
                 </Chip>
               ) : null
             })}
           </div>
+          <SeriesOfferBar note={note} />
+          <FolderSuggestionBar note={note} recording={isRecordingThis} />
 
           {(note.panels.length > 0 || generating || findOpen) && (
             <div className="mb-5 flex items-center justify-between gap-2">

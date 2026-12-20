@@ -1,8 +1,8 @@
 import type { Prompt, Prompts } from '../../../shared/src/common/product'
-import type { ChatRequest, EnhanceRequest, Settings } from '../../../shared/src/common/types'
+import { MEETING_TYPES, type ChatRequest, type EnhanceRequest, type FolderRequest, type Settings } from '../../../shared/src/common/types'
 
 // What Oats asks of the model: polished meeting notes from the user's notes and the
-// transcript, and answers about past meetings. The shared code sends these as they are.
+// transcript, answers about past meetings, and which folder a meeting goes in. The shared code sends these as they are.
 
 const ENHANCE_SYSTEM = `You are an AI notepad for meetings.
 The user typed rough notes during a meeting while a transcript was captured.
@@ -94,4 +94,35 @@ ${meetings || '(no meetings yet)'}
   return { system, messages: req.messages }
 }
 
-export const prompts: Prompts = { enhance, chat }
+const FOLDERS_SYSTEM = `You sort meeting notes into the user's folders.
+You get one meeting (its title, date, the mail domains of the people at it, and its notes) and the user's folders, each with the titles of its latest notes.
+
+Answer with one JSON object and nothing else:
+{"folderId": string | null, "newFolder": string, "meetingType": string, "sensitive": boolean, "reason": string}
+
+- folderId: the id of the one folder this meeting clearly belongs in: the same client, project, team or topic as the notes already there. If none clearly fits, or two fit equally, null. A wrong folder is worse than none.
+- newFolder: only when folderId is null and the meeting clearly belongs to something ongoing that will have more meetings (a client, a project, a hire). A short name of 1-4 words, in the language of the user's folder names. Otherwise leave it out.
+- meetingType: one of ${MEETING_TYPES.join(', ')}.
+- sensitive: true if the meeting is about pay, performance reviews, health, dismissal, legal matters, M&A or an investigation.
+- reason: one short English sentence on why, under 12 words, shown to the user next to the suggestion. Name no people.`
+
+function folders(req: FolderRequest): Prompt {
+  const list = req.folders
+    .map(
+      (f) =>
+        `<folder id="${attr(f.id)}" name="${attr(f.name)}">
+${f.recent.map((t) => `- ${t}`).join('\n') || '(no notes yet)'}
+</folder>`
+    )
+    .join('\n')
+  const prompt = `<meeting title="${attr(req.title || 'Untitled')}" date="${req.date}" domains="${attr(req.domains.join(', '))}">
+${req.summary.trim() || '(no notes)'}
+</meeting>
+
+<folders>
+${list || '(no folders)'}
+</folders>`
+  return { system: FOLDERS_SYSTEM, messages: [{ role: 'user', content: prompt }] }
+}
+
+export const prompts: Prompts = { enhance, chat, folders }

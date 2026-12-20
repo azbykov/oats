@@ -431,6 +431,40 @@ describe('searchChats', () => {
   })
 })
 
+describe('dictation history', () => {
+  const entry = (id: string, createdAt: string, text = id) => ({ id, createdAt, text, app: 'Slack', appId: 'com.tinyspeck.slackmacgap' })
+
+  it('keeps what was dictated, latest first, after a restart too', async () => {
+    let store = await launch()
+    await store.addDictation(entry('a', '2026-12-01T10:00:00.000Z', 'First'))
+    await store.addDictation({ ...entry('b', '2026-12-02T10:00:00.000Z', 'Second'), language: 'ru', engine: 'gigaam', audioMs: 1800 })
+    store = await launch()
+    expect(await store.listDictations()).toEqual([
+      { ...entry('b', '2026-12-02T10:00:00.000Z', 'Second'), language: 'ru', engine: 'gigaam', audioMs: 1800 },
+      entry('a', '2026-12-01T10:00:00.000Z', 'First')
+    ])
+    expect((await store.listDictations(1)).map((e) => e.id)).toEqual(['b'])
+  })
+
+  it('deletes one, the old ones, or all', async () => {
+    const store = await launch()
+    for (const [id, day] of [['a', '01'], ['b', '05'], ['c', '09'], ['d', '12']])
+      await store.addDictation(entry(id, `2026-12-${day}T10:00:00.000Z`))
+    await store.deleteDictations(['c'])
+    await store.pruneDictations('2026-12-04T00:00:00.000Z')
+    expect((await store.listDictations()).map((e) => e.id)).toEqual(['d', 'b'])
+    await store.deleteDictations()
+    expect(await store.listDictations()).toEqual([])
+  })
+
+  it('leaves no readable text in the data folder', async () => {
+    const store = await launch()
+    await store.addDictation(entry('a', '2026-12-01T10:00:00.000Z', 'a-dictation-nobody-else-should-read'))
+    await store.closeSilo()
+    for (const f of readdirSync(env.dir)) expect(readFileSync(join(env.dir, f)).toString('latin1'), f).not.toContain('a-dictation-nobody')
+  })
+})
+
 describe('encryption', () => {
   const MARKER = 'a-phrase-nobody-else-should-read'
   const note = record('a', { title: MARKER, notesMarkdown: MARKER })
@@ -603,6 +637,68 @@ describe('folders, templates and recipes', () => {
       ['c', 'c'],
       ['a', 'renamed']
     ])
+  })
+
+  it('keeps a folder’s series rules and a note’s series', async () => {
+    const folder = {
+      id: 'f',
+      name: 'Design',
+      createdAt: '2026-01-01T09:00:00.000Z',
+      seriesRules: [{ seriesId: 'uid-1', title: 'Design review', skip: ['uid-1:1767600000000'], createdAt: '2026-01-02T09:00:00.000Z' }],
+      declinedSeries: ['uid-2']
+    }
+    const note = {
+      ...record('a'),
+      folderIds: ['f'],
+      calendarEventId: 'uid-1:1767700000000',
+      seriesId: 'uid-1',
+      dismissedFolderSuggestions: ['g'],
+      classification: {
+        at: '2026-12-18T10:00:00.000Z',
+        folderId: 'f',
+        meetingType: 'one_on_one' as const,
+        sensitive: true,
+        reason: 'Same team',
+        status: 'pending' as const
+      }
+    }
+    let store = await launch()
+    await store.applyOps([
+      { type: 'folders', folders: [folder] },
+      { type: 'note', note }
+    ])
+    store = await launch()
+    const data = await store.loadData()
+    expect(data.folders).toEqual([folder])
+    expect(data.notes[0].seriesId).toBe('uid-1')
+    expect(data.notes[0].dismissedFolderSuggestions).toEqual(['g'])
+    expect(data.notes[0].classification).toEqual(note.classification)
+
+    // A rule turned off: the column is emptied, not left with the old list.
+    await store.applyOps([{ type: 'folders', folders: [{ ...folder, seriesRules: [] }] }])
+    expect((await store.loadData()).folders[0].seriesRules).toEqual([])
+  })
+
+  it('adds the series columns to a database from an older version', async () => {
+    env.encryption = false
+    let store = await launch()
+    await store.applyOps([
+      { type: 'folders', folders: [{ id: 'f', name: 'Old', createdAt: '2026-01-01T09:00:00.000Z' }] },
+      { type: 'note', note: record('a') }
+    ])
+    await store.closeSilo()
+    const d = peek()
+    d.exec(
+      'ALTER TABLE notes DROP COLUMN series_id; ALTER TABLE notes DROP COLUMN dismissed_folders;' +
+        ' ALTER TABLE notes DROP COLUMN classification;' +
+        ' ALTER TABLE folders DROP COLUMN series_rules; ALTER TABLE folders DROP COLUMN declined_series;'
+    )
+    d.close()
+
+    store = await launch()
+    expect((await store.loadData()).folders).toEqual([{ id: 'f', name: 'Old', createdAt: '2026-01-01T09:00:00.000Z' }])
+    await store.applyOps([{ type: 'note', note: { ...record('a'), seriesId: 's' } }])
+    expect((await store.loadData()).notes[0].seriesId).toBe('s')
   })
 
   it('stores only the user’s own templates and recipes, after the built-in ones', async () => {

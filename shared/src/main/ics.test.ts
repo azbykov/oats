@@ -252,6 +252,15 @@ describe('parseIcs: repeating events', () => {
     ])
   })
 
+  it('marks every occurrence, moved ones too, with the series UID', () => {
+    const text = calendar(
+      ['UID:s', 'DTSTART:20260105T100000', 'RRULE:FREQ=DAILY;COUNT=3'],
+      ['UID:s', 'RECURRENCE-ID:20260106T100000', 'DTSTART:20260106T150000'],
+      ['UID:once', 'DTSTART:20260108T100000']
+    )
+    expect(parseIcs(text, ...JAN).map((e) => e.seriesId)).toEqual(['s', 's', 's', undefined])
+  })
+
   it('drops an occurrence whose instance was cancelled', () => {
     const text = calendar(
       ['UID:s', 'DTSTART:20260105T100000', 'RRULE:FREQ=DAILY;COUNT=3'],

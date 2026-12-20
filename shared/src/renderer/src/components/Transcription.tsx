@@ -55,7 +55,7 @@ export function TranscribePill({ note, onToggleTranscript }: { note: Note; onTog
           <Button
             variant="accent"
             size="sm"
-            className="rounded-full"
+            className="rounded-full!"
             onClick={() => window.oats.requestPermission('systemAudio')}
           >
             Allow system audio
@@ -84,7 +84,7 @@ export function TranscribePill({ note, onToggleTranscript }: { note: Note; onTog
             {recording.error}
           </button>
         ) : live ? (
-          <IconButton label="Pause transcription" className="size-10 rounded-full" onClick={stopTranscription}>
+          <IconButton label="Pause transcription" className="size-10 rounded-full!" onClick={stopTranscription}>
             <Pause size={15} fill="currentColor" />
           </IconButton>
         ) : (

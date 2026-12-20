@@ -10,6 +10,7 @@ import type {
   Integration,
   MeetingApp,
   Note,
+  NoteClassification,
   Panel,
   Settings,
   Template,
@@ -17,6 +18,7 @@ import type {
 } from '../../../common/types'
 import { changes } from './persist'
 import { product } from './product'
+import { eventSeriesPart, ruleFolders, seriesOf, shouldOffer, withDeclined, withoutRule, withRule, withSkip } from './series'
 
 export type Route =
   | { view: 'home' }
@@ -27,10 +29,13 @@ export type Route =
   | { view: 'chats'; noteId?: string; folderId?: string }
   /** One chat across the main area; without an id, a new chat across all notes, made by its first question. */
   | { view: 'chat'; id?: string }
-  /** `setting` scrolls to that row (an id from the settings registry) and marks it. */
-  | { view: 'settings'; tab?: SettingsPage; setting?: string }
+  /**
+   * `setting` scrolls to that row (an id from the settings registry) and marks it. `sub` is a page
+   * inside the page, reached from one of its rows (Dictation → History), with a way back to it.
+   */
+  | { view: 'settings'; tab?: SettingsPage; setting?: string; sub?: string }
 
-export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'ai' | 'integrations' | 'setup'
+export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'dictation' | 'ai' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
 
@@ -81,6 +86,8 @@ interface State {
   meetingApps: MeetingApp[]
   /** Answers being written, by chat id. */
   chatStreams: Record<string, ChatStream>
+  /** A note of a recurring meeting just went into a folder: ask whether the next meetings go there too. */
+  seriesOffer: SeriesOffer | null
 
   load: () => Promise<void>
   /** `replace` swaps the current page instead of stacking it (a new chat turning into the saved one). */
@@ -109,6 +116,19 @@ interface State {
   renameFolder: (id: string, name: string) => void
   deleteFolder: (id: string) => void
   toggleNoteFolder: (noteId: string, folderId: string) => void
+  /** "Put the next meetings here?": yes makes the rule, no stops asking for this series and folder. */
+  answerSeriesOffer: (yes: boolean) => void
+  /** The model's answer about a note (lib/classify.ts); not an edit, so the note keeps its time. */
+  setClassification: (noteId: string, c: NoteClassification) => void
+  /** The model's folder: yes puts the note there (making the folder if it is a new one), no dismisses it. */
+  answerClassification: (noteId: string, yes: boolean) => void
+  /** The note won't be suggested this folder again. */
+  dismissFolderSuggestion: (noteId: string, folderId: string) => void
+  /** A folder for a recurring meeting: every note of the series goes in, and so will the next ones. */
+  createSeriesFolder: (seriesId: string, name: string) => Folder
+  /** No folder for this series, and no more offers of one. */
+  declineSeriesFolder: (seriesId: string) => void
+  removeSeriesRule: (folderId: string, seriesId: string) => void
 
   createChat: (init: Pick<Chat, 'title' | 'scope' | 'noteId' | 'folderId'>) => Chat
   /** Changes the chat itself (title, refs, model), not its messages. */
@@ -132,6 +152,12 @@ interface State {
   trackEnhancing: (delta: 1 | -1) => void
   setDiarizing: (noteId: string, state: State['diarizing'][string] | null) => void
   setMeetingApps: (apps: MeetingApp[]) => void
+}
+
+export interface SeriesOffer {
+  noteId: string
+  folderId: string
+  seriesId: string
 }
 
 export const uid = () => crypto.randomUUID()
@@ -169,6 +195,7 @@ export const useStore = create<State>((set, get) => {
     diarizing: {},
     meetingApps: [],
     chatStreams: {},
+    seriesOffer: null,
 
     load: async () => {
       const [data, accounts, integrations] = await Promise.all([
@@ -218,7 +245,13 @@ export const useStore = create<State>((set, get) => {
     createNoteFromEvent: (event) => {
       const existing = get().data?.notes.find((n) => n.calendarEventId === event.id && !n.deletedAt)
       if (existing) return existing
-      return get().createNote({ title: event.title, attendees: event.attendees, calendarEventId: event.id })
+      return get().createNote({
+        title: event.title,
+        attendees: event.attendees,
+        calendarEventId: event.id,
+        ...(event.seriesId && { seriesId: event.seriesId }),
+        folderIds: ruleFolders(get().data?.folders ?? [], event)
+      })
     },
     updateNote: (id, patch) => mapNote(id, (n) => ({ ...n, ...patch, updatedAt: now() })),
     deleteNote: (id) =>
@@ -262,19 +295,99 @@ export const useStore = create<State>((set, get) => {
     },
     renameFolder: (id, name) =>
       mutate((d) => ({ ...d, folders: d.folders.map((f) => (f.id === id ? { ...f, name } : f)) })),
-    deleteFolder: (id) =>
+    deleteFolder: (id) => {
+      // Its series rules go with it.
       mutate((d) => ({
         ...d,
         folders: d.folders.filter((f) => f.id !== id),
         notes: d.notes.map((n) => ({ ...n, folderIds: n.folderIds.filter((f) => f !== id) }))
-      })),
-    toggleNoteFolder: (noteId, folderId) =>
-      mapNote(noteId, (n) => ({
-        ...n,
-        folderIds: n.folderIds.includes(folderId)
-          ? n.folderIds.filter((f) => f !== folderId)
-          : [...n.folderIds, folderId]
-      })),
+      }))
+      if (get().seriesOffer?.folderId === id) set({ seriesOffer: null })
+    },
+    toggleNoteFolder: (noteId, folderId) => {
+      const d = get().data
+      const note = d?.notes.find((n) => n.id === noteId)
+      const folder = d?.folders.find((f) => f.id === folderId)
+      if (!d || !note || !folder) return
+      const adding = !note.folderIds.includes(folderId)
+      const seriesId = seriesOf(note, d.notes, get().events)
+      mutate((d) => ({
+        ...d,
+        notes: d.notes.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                // Kept on the note, so the series is known after the event leaves the calendar window.
+                ...(seriesId && { seriesId }),
+                folderIds: adding ? [...n.folderIds, folderId] : n.folderIds.filter((f) => f !== folderId),
+                // Taken out by hand: not suggested back. Put in by hand: a past "no" to it no longer stands.
+                dismissedFolderSuggestions: adding
+                  ? n.dismissedFolderSuggestions?.filter((f) => f !== folderId)
+                  : [...(n.dismissedFolderSuggestions ?? []).filter((f) => f !== folderId), folderId]
+              }
+            : n
+        ),
+        // Taken out by hand, the meeting stays out: the folder's rule for its series skips it.
+        folders:
+          seriesId && note.calendarEventId
+            ? d.folders.map((f) => (f.id === folderId ? withSkip(f, seriesId, note.calendarEventId!, !adding) : f))
+            : d.folders
+      }))
+      if (adding && seriesId && shouldOffer(folder, seriesId)) set({ seriesOffer: { noteId, folderId, seriesId } })
+      else if (!adding && get().seriesOffer?.noteId === noteId && get().seriesOffer?.folderId === folderId) {
+        set({ seriesOffer: null })
+      }
+    },
+    answerSeriesOffer: (yes) => {
+      const offer = get().seriesOffer
+      if (!offer) return
+      set({ seriesOffer: null })
+      const note = get().data?.notes.find((n) => n.id === offer.noteId)
+      mutate((d) => ({
+        ...d,
+        folders: d.folders.map((f) =>
+          f.id !== offer.folderId
+            ? f
+            : yes
+              ? withRule(f, offer.seriesId, note?.title.trim() || 'Untitled meeting', now())
+              : withDeclined(f, offer.seriesId)
+        )
+      }))
+    },
+    setClassification: (noteId, classification) => mapNote(noteId, (n) => ({ ...n, classification })),
+    answerClassification: (noteId, yes) => {
+      const c = get().data?.notes.find((n) => n.id === noteId)?.classification
+      if (!c || c.status !== 'pending') return
+      const folderId = yes ? (c.folderId ?? (c.newFolder ? get().createFolder(c.newFolder).id : null)) : null
+      if (folderId) get().toggleNoteFolder(noteId, folderId)
+      else if (!yes && c.folderId) get().dismissFolderSuggestion(noteId, c.folderId)
+      get().setClassification(noteId, { ...c, status: yes ? 'accepted' : 'dismissed' })
+    },
+    dismissFolderSuggestion: (noteId, folderId) =>
+      mapNote(noteId, (n) =>
+        n.dismissedFolderSuggestions?.includes(folderId)
+          ? n
+          : { ...n, dismissedFolderSuggestions: [...(n.dismissedFolderSuggestions ?? []), folderId] }
+      ),
+    createSeriesFolder: (seriesId, name) => {
+      const folder = withRule({ id: uid(), name, createdAt: now() }, seriesId, name, now())
+      const inSeries = (n: Note) =>
+        !n.deletedAt && (n.seriesId === seriesId || (!!n.calendarEventId && eventSeriesPart(n.calendarEventId) === seriesId))
+      mutate((d) => ({
+        ...d,
+        folders: [...d.folders, folder],
+        notes: d.notes.map((n) =>
+          inSeries(n) ? { ...n, seriesId, folderIds: [...n.folderIds, folder.id] } : n
+        )
+      }))
+      return folder
+    },
+    declineSeriesFolder: (seriesId) => {
+      const declined = get().data?.settings.declinedSeriesFolders ?? []
+      if (!declined.includes(seriesId)) get().updateSettings({ declinedSeriesFolders: [...declined, seriesId] })
+    },
+    removeSeriesRule: (folderId, seriesId) =>
+      mutate((d) => ({ ...d, folders: d.folders.map((f) => (f.id === folderId ? withoutRule(f, seriesId) : f)) })),
 
     createChat: (init) => {
       const chat: Chat = { id: uid(), messages: [], refs: {}, createdAt: now(), updatedAt: now(), ...init }

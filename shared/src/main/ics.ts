@@ -257,6 +257,8 @@ export function parseIcs(text: string, from: Date, to: Date): CalendarEvent[] {
     const url = get('URL')?.value || meetingLink(`${location} ${description}`)
 
     const rrule = get('RRULE')?.value
+    // A moved occurrence (RECURRENCE-ID) belongs to its series as much as the RRULE block does.
+    const seriesId = (rrule || get('RECURRENCE-ID')) && get('UID')?.value
     const exdates = new Set<number>(overrides.get(uid) && !get('RECURRENCE-ID') ? overrides.get(uid) : [])
     for (const ex of props.filter((p) => p.name === 'EXDATE')) {
       for (const v of ex.value.split(',')) exdates.add(parseDate({ ...ex, value: v }).getTime())
@@ -273,7 +275,8 @@ export function parseIcs(text: string, from: Date, to: Date): CalendarEvent[] {
         attendees,
         location: location || undefined,
         url,
-        ...(/^\d{8}$/.test(dtstart.value) ? { allDay: true } : {})
+        ...(/^\d{8}$/.test(dtstart.value) ? { allDay: true } : {}),
+        ...(seriesId ? { seriesId } : {})
       })
     }
   }

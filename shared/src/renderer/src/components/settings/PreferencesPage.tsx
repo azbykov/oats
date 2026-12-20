@@ -1,4 +1,4 @@
-import { AudioLines, Palette, Power, Radar, UserRound } from 'lucide-react'
+import { AudioLines, FolderInput, Palette, Power, Radar, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { LoginItem, Settings } from '../../../../common/types'
 import { isMac } from '../../lib/platform'
@@ -95,6 +95,17 @@ export function PreferencesPage() {
           }
         >
           <Switch label={product.strings.liveIndicator} checked={settings.liveIndicator} onChange={set('liveIndicator')} />
+        </Row>
+      </Card>
+
+      <GroupTitle>Notes</GroupTitle>
+      <Card>
+        <Row
+          setting="suggest-folders"
+          icon={<FolderInput size={16} />}
+          description="A note in no folder suggests one from your past notes: another meeting of the same series, the same meeting title or the same people. Recurring meetings with three notes and no folder get one offered. Everything is worked out on this computer."
+        >
+          <Switch label="Suggest folders" checked={settings.suggestFolders} onChange={set('suggestFolders')} />
         </Row>
       </Card>
     </SettingsPage>

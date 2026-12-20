@@ -1,10 +1,11 @@
-import { ArrowLeft, AudioLines, CalendarDays, ListChecks, Plug, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { ArrowLeft, AudioLines, CalendarDays, ListChecks, Mic, Plug, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { isMac } from '../lib/platform'
 import { product } from '../lib/product'
 import { useStore, type SettingsPage } from '../lib/store'
 import { AiPage } from './settings/AiPage'
 import { CalendarPage } from './settings/CalendarPage'
+import { DictationPage } from './settings/DictationPage'
 import { IntegrationsPage } from './settings/IntegrationsPage'
 import { PreferencesPage } from './settings/PreferencesPage'
 import { PAGES, pageVisible } from './settings/registry'
@@ -18,6 +19,7 @@ const ICONS: Record<SettingsPage, ReactNode> = {
   preferences: <SlidersHorizontal size={16} />,
   calendar: <CalendarDays size={16} />,
   transcription: <AudioLines size={16} />,
+  dictation: <Mic size={16} />,
   ai: <Sparkles size={16} />,
   integrations: <Plug size={16} />,
   setup: <ListChecks size={16} />
@@ -27,6 +29,7 @@ const CONTENT: Record<SettingsPage, () => ReactNode> = {
   preferences: PreferencesPage,
   calendar: CalendarPage,
   transcription: TranscriptionPage,
+  dictation: DictationPage,
   ai: AiPage,
   integrations: IntegrationsPage,
   setup: SetupPage
@@ -79,24 +82,27 @@ export function SettingsNav() {
 }
 
 // Where each page was scrolled to, so coming back to a page lands where it was left.
-const scrolled = new Map<SettingsPage, number>()
+const scrolled = new Map<string, number>()
 
 export function SettingsView() {
   const route = useStore((s) => s.route)
   const tab = route.view === 'settings' ? route.tab : undefined
   const target = route.view === 'settings' ? route.setting : undefined
+  const sub = route.view === 'settings' ? route.sub : undefined
   const page = currentPage(tab)
+  // A page inside a page (Dictation → History) keeps its own place.
+  const place = sub ? `${page}/${sub}` : page
   const Content = CONTENT[page]
   const scroller = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    el.scrollTop = target ? 0 : (scrolled.get(page) ?? 0)
-    const save = () => scrolled.set(page, el.scrollTop)
+    el.scrollTop = target ? 0 : (scrolled.get(place) ?? 0)
+    const save = () => scrolled.set(place, el.scrollTop)
     el.addEventListener('scroll', save, { passive: true })
     return () => el.removeEventListener('scroll', save)
-  }, [page, target])
+  }, [place, target])
 
   // A link to one setting: scroll its row to the middle, mark it, and focus the row itself — not its
   // control, which the Enter that chose the setting in ⌘K could otherwise switch.

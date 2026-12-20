@@ -663,6 +663,146 @@ select:disabled {
   }
 }
 
+/* A check's state as the grain (Logo.tsx, GrainStatus). One stroke morphs (`d`) from the grey
+   grain into a green tick or a red cross; the groove shrinks away first, and once the shape
+   lands the tick pops and the cross shakes. While working the outline stays, the grain rocks,
+   and GrainThinking's green pencil hatches it in and rubs it out again (one 3s rock is one
+   hatch and one rub); leaving work the hatching fades where it is as the outline morphs. */
+.grain-status {
+  overflow: visible;
+  color: var(--ink-tertiary);
+  transition: color 0.35s ease;
+}
+.grain-status[data-state='working'] {
+  color: var(--ink-secondary);
+}
+.grain-status[data-state='ok'] {
+  color: var(--ink-accent);
+}
+.grain-status[data-state='fail'] {
+  color: var(--ink-danger);
+}
+.grain-status-body,
+.grain-status-groove {
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+}
+.grain-status-shape,
+.grain-status-groove {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.grain-status-shape {
+  transition:
+    d 0.6s cubic-bezier(0.65, 0, 0.25, 1),
+    stroke-width 0.6s ease,
+    opacity 0.3s ease;
+}
+.grain-status:is([data-state='ok'], [data-state='fail']) .grain-status-shape {
+  stroke-width: 3.6;
+}
+.grain-status-groove {
+  opacity: 0.5;
+  transition:
+    opacity 0.2s ease,
+    transform 0.3s ease;
+}
+.grain-status:is([data-state='ok'], [data-state='fail']) .grain-status-groove {
+  opacity: 0;
+  transform: scale(0.2);
+}
+.grain-status-pencil {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.grain-status[data-state='working'] .grain-status-pencil {
+  opacity: 1;
+}
+/* Paused, not removed, outside work: the strokes stay as they were while they fade. */
+.grain-status-fill {
+  fill: none;
+  stroke: var(--color-oats-green-400);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+  stroke-dasharray: 1 1.2;
+  stroke-dashoffset: 1.05;
+  animation: grain-status-hatch 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate paused;
+}
+.dark .grain-status-fill {
+  stroke: var(--color-oats-green-300);
+}
+.grain-status[data-state='working'] .grain-status-fill {
+  animation-play-state: running;
+}
+.grain-status[data-state='working'] .grain-status-body {
+  animation: grain-status-rock 3s ease-in-out infinite;
+}
+@keyframes grain-status-hatch {
+  0%,
+  8% {
+    stroke-dashoffset: 1.05;
+  }
+  92%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes grain-status-rock {
+  25% {
+    transform: rotate(-7deg);
+  }
+  75% {
+    transform: rotate(7deg);
+  }
+}
+.grain-status[data-state='ok'] .grain-status-body {
+  animation: grain-status-pop 0.45s 0.5s ease-out;
+}
+.grain-status[data-state='fail'] .grain-status-body {
+  animation: grain-status-shake 0.4s 0.5s ease-in-out;
+}
+@keyframes grain-status-pop {
+  40% {
+    transform: scale(1.14);
+  }
+}
+@keyframes grain-status-shake {
+  20% {
+    transform: translateX(-2.2px);
+  }
+  45% {
+    transform: translateX(2px);
+  }
+  70% {
+    transform: translateX(-1.2px);
+  }
+  90% {
+    transform: translateX(0.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The shapes switch at once; working is the grain hatched in, breathing. */
+  .grain-status,
+  .grain-status * {
+    transition: none !important;
+  }
+  .grain-status-body {
+    animation: none !important;
+  }
+  .grain-status-fill {
+    stroke-dasharray: none;
+    animation: none;
+  }
+  .grain-status[data-state='working'] .grain-status-pencil {
+    animation: grain-spinner-fade 1.6s ease-in-out infinite;
+  }
+}
+
 /* The grain while the assistant thinks (Logo.tsx, GrainThinking), drawn flat by hand: the pen
    goes round the oval, a green pencil fills it with even strokes, the pen adds the groove, then
    it fades and starts over (3.4s). Hidden is a little past either end of each line, so the round
@@ -844,4 +984,56 @@ html.pill body {
 }
 [data-settings-target] {
   animation: settings-target 1.6s ease-out;
+}
+
+/* Dictation: the pill comes up from the bottom of the screen (DictationPill), and the demo on the
+   Dictation settings page (settings/DictationDemo.tsx) plays a dictation with the same pill. */
+@keyframes dictation-pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dictation-demo-bar {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dictation-demo-word {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+@keyframes dictation-demo-caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dictation-demo *,
+  .dictation-pill {
+    animation: none !important;
+    transition: none !important;
+  }
 }

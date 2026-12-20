@@ -125,7 +125,7 @@ export function FindField({
     return (
       <IconButton
         label={`Find (${shortcut('F')})`}
-        className="rounded-full border border-hairline"
+        className="rounded-full! border border-hairline"
         onClick={() => onOpenChange(true)}
       >
         <Search size={14} />
@@ -178,7 +178,7 @@ export function FindField({
             </IconButton>
           </>
         )}
-        <IconButton label="Close (Esc)" size="sm" className="rounded-full" onClick={close}>
+        <IconButton label="Close (Esc)" size="sm" className="rounded-full!" onClick={close}>
           <X size={13} />
         </IconButton>
       </div>
