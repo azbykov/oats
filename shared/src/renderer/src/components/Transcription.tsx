@@ -46,7 +46,7 @@ export function TranscribePill({ note, onToggleTranscript }: { note: Note; onTog
       ) : loadingModel ? (
         <div className="absolute bottom-full left-0 mb-2 w-max max-w-80 rounded-2xl border border-hairline bg-surface-elevated px-3 py-1.5 text-[12px] leading-snug text-ink-secondary shadow-md">
           <GrainSpinner className="mr-1.5 inline-block size-3 align-[-2px]" />
-          <span className="shimmer-text">Preparing the Whisper model…</span> Audio is being recorded; the transcript
+          <span className="shimmer-text">Preparing the speech model…</span> Audio is being recorded; the transcript
           will catch up.
         </div>
       ) : micOnly && (
@@ -172,7 +172,7 @@ export function TranscriptDrawer({ note, onClose }: { note: Note; onClose: () =>
             {loadingModel ? (
               <span className="flex items-center gap-1.5">
                 <GrainSpinner className="size-3" />
-                <span className="shimmer-text">Preparing the Whisper model…</span>
+                <span className="shimmer-text">Preparing the speech model…</span>
               </span>
             ) : live ? (
               recording.systemAudio ? (

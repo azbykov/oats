@@ -118,7 +118,7 @@ function TranscriptPanel({ view }: { view: IndicatorView }) {
       {empty && (
         <p className="flex h-full items-center justify-center px-6 text-center text-[13px] leading-relaxed text-ink-tertiary">
           {view.status === 'starting' && view.running
-            ? 'Preparing the Whisper model. Audio is being recorded; the transcript will catch up.'
+            ? 'Preparing the speech model. Audio is being recorded; the transcript will catch up.'
             : view.status === 'starting'
               ? 'Starting…'
               : 'Listening… start talking.'}
