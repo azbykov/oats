@@ -23,7 +23,7 @@ let usage = """
       oats-audio prewarm-asr --model <variant> --models-dir <dir>
       oats-audio prepare-dictation --models-dir <dir>
       oats-audio prepare-gigaam --models-dir <dir>
-      oats-audio listen --model <variant> --models-dir <dir> [--language <code>] [--words-channels 1] [--russian-engine gigaam]
+      oats-audio listen --model <variant> --models-dir <dir> [--language <code>] [--words-channels 1] [--russian-engine gigaam] [--whisper later]
       oats-audio transcribe --input <wav> --model <variant> --models-dir <dir> [--language <code>] [--words 1] [--russian-engine gigaam] [--output <json>]
       oats-audio watch-mic
     """

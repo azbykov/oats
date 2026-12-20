@@ -260,12 +260,23 @@ function control(message: Record<string, unknown>) {
   sendFrame(4, 0, new TextEncoder().encode(JSON.stringify(message)).buffer as ArrayBuffer)
 }
 
-function spawnListener(model: string): Promise<void> {
+/**
+ * whisperLater: the model is still being compiled by the prewarm, so the listener holds off
+ * loading it until that's done (a meeting on GigaAM starts without it meanwhile).
+ */
+function spawnListener(model: string, whisperLater = false): Promise<void> {
   stopListener()
   if (!existsSync(modelFolder(model))) {
     return Promise.reject(new Error('Download the Whisper model in Settings → Transcription first.'))
   }
-  const proc = spawnAudio(['listen', '--model', model, '--models-dir', modelsDir()])
+  const proc = spawnAudio([
+    'listen',
+    '--model',
+    model,
+    '--models-dir',
+    modelsDir(),
+    ...(whisperLater ? ['--whisper', 'later'] : [])
+  ])
   if (!proc) return Promise.reject(new Error(NOT_INSTALLED))
   let stderr = ''
   proc.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)))
@@ -320,6 +331,11 @@ function spawnListener(model: string): Promise<void> {
     () => {}
   )
   listener = current
+  if (whisperLater) {
+    void warming?.then(() => {
+      if (listener === current && current.proc.exitCode === null) control({ type: 'load-whisper' })
+    })
+  }
   return current.ready
 }
 
@@ -334,18 +350,19 @@ export async function startListener(
   sender: Electron.WebContents,
   russianEngine: RussianEngine = 'whisper'
 ): Promise<void> {
+  const engine = russianEngineFor(language, russianEngine)
   // Loading alongside the prewarm would compile the same model twice; the renderer
-  // keeps the audio until the listener is ready.
-  if (warming) await warming
+  // keeps the audio until the listener is ready. A meeting on GigaAM doesn't wait: its
+  // listener is ready with GigaAM and loads Whisper after the prewarm.
+  if (warming && engine !== 'gigaam') await warming
   if (!listener || listener.model !== model || listener.proc.exitCode !== null) {
-    const starting = spawnListener(model)
+    const starting = spawnListener(model, !!warming)
     // No process at all (model missing, no helper): its error says why.
     if (!listener) return starting
     starting.catch(() => {})
   }
   const current = listener
   current.sender = sender
-  const engine = russianEngineFor(language, russianEngine)
   const meeting = `${language}|${words}|${engine}`
   if (current.meeting !== meeting) {
     current.meeting = meeting

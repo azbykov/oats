@@ -17,7 +17,10 @@ import WhisperKit
 //                   changes the meeting settings without reloading the model; with language
 //                   "ru" and russianEngine "gigaam" the meeting goes to GigaAM (MeetingGigaAM.swift);
 //                   {type: "dictation", …} turns dictation on or off (Dictate.swift)
+//                   {type: "load-whisper"} starts loading Whisper when it was held with --whisper later
 // stdout — JSON lines: {type: ready | partial | final | error, channel, text, startMs, endMs, engine}
+//          "ready" comes once an engine for the meeting is loaded: Whisper, or GigaAM for a Russian
+//          meeting on GigaAM, which doesn't wait for Whisper (it keeps loading behind it)
 //          {type: "engine", engine, message} when GigaAM was asked for but couldn't load
 //          finals on channels listed in --words-channels also carry words:
 //          [{w, s, e}] (ms) so the app can split a line at speaker changes
@@ -303,15 +306,87 @@ final class MeetingConfig: @unchecked Sendable {
 }
 
 /// Loads GigaAM while the meeting wants it and frees it (unless dictation holds it) when not.
-func applyMeetingEngine(_ meeting: MeetingConfig, gigaam: SharedGigaAM, directory: URL) {
+/// `loaded` runs once the meeting can go to GigaAM; `failed` when it can't and Whisper takes it.
+func applyMeetingEngine(
+    _ meeting: MeetingConfig,
+    gigaam: SharedGigaAM,
+    directory: URL,
+    loaded: @escaping @Sendable () -> Void,
+    failed: @escaping @Sendable () -> Void
+) {
     guard meeting.wantsGigaAM else {
         gigaam.release(.meeting)
         return
     }
     gigaam.need(.meeting, directory: directory) { result in
-        if case .failure(let error) = result, !(error is CancellationError) {
+        switch result {
+        case .success:
+            loaded()
+        case .failure(let error) where !(error is CancellationError):
             emit(["type": "engine", "engine": "whisper", "message": "GigaAM: \(error.localizedDescription)"])
+            failed()
+        case .failure:
+            break
         }
+    }
+}
+
+/// The listener's Whisper, loaded in the background so a meeting on GigaAM starts without it.
+final class WhisperSlot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var whisper: WhisperKit?
+    private var started = false
+
+    var loaded: WhisperKit? { lock.withLock { whisper } }
+
+    /// Starts loading, once; `then` runs when it's in. A model that won't load ends the
+    /// process, as it did when the listener loaded it before anything else.
+    func load(variant: String, base: URL, then: @escaping @Sendable () -> Void) {
+        let first = lock.withLock {
+            defer { started = true }
+            return !started
+        }
+        guard first else { return }
+        Task {
+            do {
+                let model = try await makeWhisper(variant: variant, base: base, prewarm: false)
+                lock.withLock { whisper = model }
+                then()
+            } catch {
+                FileHandle.standardError.write(Data("oats-audio: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+    }
+
+    func wait() async -> WhisperKit {
+        while true {
+            if let whisper = loaded { return whisper }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// Waits for Whisper; nil as soon as `instead` says another engine will do.
+    func wait(unless instead: () -> Bool) async -> WhisperKit? {
+        while true {
+            if let whisper = loaded { return whisper }
+            if instead() { return nil }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+}
+
+/// Runs its body the first time only: "ready" is announced once.
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func run(_ body: () -> Void) {
+        let first = lock.withLock {
+            defer { done = true }
+            return !done
+        }
+        if first { body() }
     }
 }
 
@@ -419,30 +494,42 @@ func runListen(_ f: [String: String]) async throws {
         wordChannels: Set((f["words-channels"] ?? "").split(separator: ",").compactMap { UInt8($0) }),
         russianEngine: f["russian-engine"]
     )
+    let ready = Once()
+    let announce: @Sendable () -> Void = { ready.run { emit(["type": "ready", "model": variant]) } }
+    let whisper = WhisperSlot()
+    let loadWhisper: @Sendable () -> Void = { whisper.load(variant: variant, base: base, then: announce) }
     let gigaam = SharedGigaAM()
     let gigaamFolder = SpeltCore.ModelManager(root: base).directory(Models.gigaam)
-    applyMeetingEngine(meeting, gigaam: gigaam, directory: gigaamFolder)
+    // A meeting on GigaAM is ready once GigaAM is; if GigaAM can't load, it waits for Whisper.
+    let applyEngine: @Sendable () -> Void = {
+        applyMeetingEngine(meeting, gigaam: gigaam, directory: gigaamFolder, loaded: announce, failed: loadWhisper)
+    }
+    applyEngine()
+    // "later": the app is still compiling this model (prewarm-asr) and sends {type: "load-whisper"}
+    // when it's done, so the two don't compile it at once.
+    if f["whisper"] != "later" { loadWhisper() }
 
-    let whisper = try await makeWhisper(variant: variant, base: base, prewarm: false)
     let jobs = Jobs()
     let gigaamSpeed = EngineSpeed()
     let dictation = await MainActor.run { Dictation(modelsRoot: base, whisper: SharedWhisper(jobs: jobs), gigaam: gigaam) }
-    emit(["type": "ready", "model": variant])
 
     let worker = Task {
         while let job = await jobs.next() {
             switch job {
             case .dictation(let d):
                 do {
-                    d.done(.success(try await WhisperTranscriber.decode(whisper, samples: d.samples, language: d.language)))
+                    let model = await whisper.wait()
+                    d.done(.success(try await WhisperTranscriber.decode(model, samples: d.samples, language: d.language)))
                 } catch {
                     d.done(.failure(error))
                 }
             case .meeting(let u):
                 let (language, wordChannels) = meeting.current
                 let words = u.final && wordChannels.contains(u.channel)
-                // Russian through GigaAM once it's loaded; Whisper until then.
-                if meeting.wantsGigaAM, gigaam.isLoaded {
+                // Russian through GigaAM once it's loaded; Whisper until then, once that is.
+                let onGigaAM = { meeting.wantsGigaAM && gigaam.isLoaded }
+                let model = onGigaAM() ? nil : await whisper.wait(unless: onGigaAM)
+                guard let model else {
                     let started = Date()
                     let (text, timed) = transcribeWithGigaAM(gigaam.model, u, words: words)
                     gigaamSpeed.record(seconds: Date().timeIntervalSince(started), audioSeconds: Double(u.audio.count) / Double(sampleRate))
@@ -459,7 +546,7 @@ func runListen(_ f: [String: String]) async throws {
                     if u.final || text != nil { emit(event) }
                     continue
                 }
-                let results = (try? await whisper.transcribe(
+                let results = (try? await model.transcribe(
                     audioArray: u.audio,
                     decodeOptions: meetingOptions(language: language, final: u.final, words: words)
                 )) ?? []
@@ -493,9 +580,7 @@ func runListen(_ f: [String: String]) async throws {
     var channels: [UInt8: Channel] = [:]
     for await (kind, id, payload) in stdinFrames() {
         if kind == 4 {
-            await control(payload, meeting: meeting, dictation: dictation) {
-                applyMeetingEngine(meeting, gigaam: gigaam, directory: gigaamFolder)
-            }
+            await control(payload, meeting: meeting, dictation: dictation, meetingChanged: applyEngine, loadWhisper: loadWhisper)
             continue
         }
         let channel = channels[id] ?? Channel(id: id)
@@ -541,7 +626,13 @@ private struct Control: Decodable {
     let appId: String?
 }
 
-private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictation, meetingChanged: () -> Void) async {
+private func control(
+    _ payload: Data,
+    meeting: MeetingConfig,
+    dictation: Dictation,
+    meetingChanged: () -> Void,
+    loadWhisper: () -> Void
+) async {
     guard let message = try? JSONDecoder().decode(Control.self, from: payload) else {
         emit(["type": "error", "message": "bad control frame"])
         return
@@ -560,6 +651,8 @@ private func control(_ payload: Data, meeting: MeetingConfig, dictation: Dictati
             return
         }
         await MainActor.run { dictation.configure(config) }
+    case "load-whisper":
+        loadWhisper()
     case "dictation-file":
         guard let path = message.path else { return }
         await MainActor.run { dictation.transcribeFile(path, appId: message.appId) }
