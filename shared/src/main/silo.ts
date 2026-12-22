@@ -210,6 +210,7 @@ export const searchNotes = (query: string) => call('searchNotes', query)
 export const searchChats = (query: string) => call('searchChats', query)
 
 // For semantic search (semantic.ts).
+export const knownPeople = () => call('knownPeople')
 export const noteForIndex = (id: string) => call('noteForIndex', id)
 export const allNoteIds = () => call('allNoteIds')
 export const indexStats = () => call('indexStats')

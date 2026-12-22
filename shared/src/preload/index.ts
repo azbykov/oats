@@ -39,6 +39,7 @@ import type {
   RecoveredSegment,
   SemanticHit,
   SemanticStatus,
+  SentRequest,
   Theme,
   UpdateState,
   WhisperModel
@@ -72,6 +73,13 @@ const api = {
   enhance: (id: string, req: EnhanceRequest) => ipcRenderer.invoke('ai:enhance', id, req),
   chat: (id: string, req: ChatRequest) => ipcRenderer.invoke('ai:chat', id, req),
   abortAi: (id: string) => ipcRenderer.send('ai:abort', id),
+  // Only in an app that hides names (Product.features.hidesNames).
+  /** Words of a text that look like names and would be sent as they are. */
+  unsureNames: (text: string): Promise<string[]> => ipcRenderer.invoke('names:unsure', text),
+  /** Every form each word is hidden in. */
+  hiddenForms: (words: string[]): Promise<string[][]> => ipcRenderer.invoke('names:forms', words),
+  /** The last request to a model as it was sent, or null. */
+  lastSent: (): Promise<SentRequest | null> => ipcRenderer.invoke('names:last-sent'),
   /** The model's folder for a meeting; null when this app doesn't ask it. */
   classifyNote: (req: FolderRequest): Promise<FolderVerdict | null> => ipcRenderer.invoke('ai:classify', req),
   listOpenAIModels: (): Promise<string[]> => ipcRenderer.invoke('ai:openai-models'),

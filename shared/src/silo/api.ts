@@ -45,6 +45,8 @@ export interface SiloApi {
   compact(): void
   searchNotes(query: string): string[]
   searchChats(query: string): string[]
+  /** Everyone at any meeting, and every named speaker: what the anonymizer hides from the model. */
+  knownPeople(): string[]
   noteForIndex(id: string): NoteForIndex | null
   allNoteIds(): string[]
   indexStats(): { indexed: number; total: number }

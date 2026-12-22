@@ -9,6 +9,8 @@ export interface ProductFeatures {
   notion: boolean
   /** Deepgram as an alternative to local Whisper: sends the audio to their servers. */
   cloudTranscription: boolean
+  /** Names are hidden from the model (main/anonymizer), and the window shows what is hidden and what was sent. */
+  hidesNames: boolean
 }
 
 /** Texts that differ between the apps; the rest stays in the shared code. */

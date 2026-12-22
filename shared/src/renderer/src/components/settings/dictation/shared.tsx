@@ -11,16 +11,28 @@ export type DictationSub = 'history' | 'dictionary' | 'replacements' | 'styles'
 export const openSub = (sub?: DictationSub) => useStore.getState().navigate({ view: 'settings', tab: 'dictation', sub })
 
 /** A page inside Dictation, laid out like SettingsPage, with the way back above the title and an action beside it. */
-export function SubPage({ title, description, action, children }: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function SubPage({
+  title,
+  description,
+  action,
+  back = { label: 'Typing (Spelt)', open: () => openSub() },
+  children
+}: {
+  title: string
+  description?: ReactNode
+  action?: ReactNode
+  back?: { label: string; open: () => void }
+  children: ReactNode
+}) {
   return (
     <div className="mx-auto w-full max-w-2xl px-6 pt-3 pb-16">
       <button
         type="button"
-        onClick={() => openSub()}
+        onClick={back.open}
         className="mb-1 ml-0.5 flex h-7 cursor-default items-center gap-1.5 rounded-lg px-1.5 text-[13px] text-ink-secondary hover:bg-fill-soft hover:text-ink-primary"
       >
         <ArrowLeft size={14} />
-        Typing (Spelt)
+        {back.label}
       </button>
       <div className="mb-5 flex items-start gap-4 px-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">

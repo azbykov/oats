@@ -31,6 +31,7 @@ import { markdownToHtml } from '../lib/markdown'
 import { useStore, type ChatStream } from '../lib/store'
 import { GrainSpinner, GrainThinking } from './Logo'
 import { IconButton, Popover } from './ui'
+import { UnhiddenActions, UnsureNamesBar } from './UnsureNames'
 
 /** A saved message, or the answer still on its way (`streaming`). */
 type Shown = Pick<ChatTurn, 'role' | 'content' | 'read' | 'status' | 'error' | 'recipe'> & { streaming?: boolean }
@@ -84,12 +85,12 @@ export function ChatFeed({
   const messages: Shown[] = useMemo(
     () => [
       ...chat.messages,
-      ...(stream ? [{ role: 'assistant' as const, content: stream.content, read: stream.read, streaming: true }] : [])
+      ...(stream && !stream.unsure ? [{ role: 'assistant' as const, content: stream.content, read: stream.read, streaming: true }] : [])
     ],
     [chat.messages, stream]
   )
   const pending = unanswered(chat, !!stream)
-  useStickToBottom(scroller, [messages, pending])
+  useStickToBottom(scroller, [messages, pending, stream?.unsure])
 
   // A ref in the answers (m1, m2…) → the note it cites; a deleted note has none and stays plain text.
   const byRef = useMemo(() => {
@@ -122,6 +123,12 @@ export function ChatFeed({
         ) : (
           <Answer key={i} message={m} scope={chat.scope} byRef={byRef} />
         )
+      )}
+      {stream?.unsure && (
+        <UnsureNamesBar action="send" words={stream.unsure.words} onDone={stream.unsure.send} onCancel={stream.stop} />
+      )}
+      {pending === 'error' && chat.messages.at(-1)?.word && (
+        <UnhiddenActions word={chat.messages.at(-1)!.word!} onDone={() => retryChat(chat.id)} />
       )}
       {pending && <Unanswered why={pending} onRetry={() => retryChat(chat.id)} />}
     </div>

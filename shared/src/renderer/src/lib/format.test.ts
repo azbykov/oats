@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shortAge } from './format'
+import { shortAge, daysSince } from './format'
 
 describe('shortAge', () => {
   const now = Date.parse('2026-12-10T12:00:00.000Z')
@@ -19,5 +19,15 @@ describe('shortAge', () => {
 
   it('treats a time a little ahead (another clock) as now', () => {
     expect(shortAge(ago(-30_000), now)).toBe('now')
+  })
+})
+
+describe('daysSince', () => {
+  it('counts midnights, not hours', () => {
+    const at = (d: number, h: number) => new Date(2026, 11, d, h)
+    expect(daysSince(at(22, 1).toISOString(), at(22, 23))).toBe(0)
+    expect(daysSince(at(21, 23).toISOString(), at(22, 1))).toBe(1)
+    expect(daysSince(at(5, 12).toISOString(), at(22, 9))).toBe(17)
+    expect(daysSince(at(23, 9).toISOString(), at(22, 9))).toBe(0)
   })
 })

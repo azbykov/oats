@@ -9,6 +9,8 @@ native/winput/build
 .env
 !.env.example
 native/tcc/arch
+# Downloaded by scripts/fetch-ner.mjs.
+apps/rye/resources/ner
 
 # Working notes, kept locally only.
 docs/

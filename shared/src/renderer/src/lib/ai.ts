@@ -1,6 +1,16 @@
 import type { AiStreamEvent, ChatRequest, EnhanceRequest } from '../../../common/types'
 import { uid } from './store'
 
+/** Nothing was sent, because `word` could not be hidden from the model. */
+export class UnhiddenError extends Error {
+  constructor(
+    message: string,
+    readonly word: string
+  ) {
+    super(message)
+  }
+}
+
 type Handlers = { onDelta: (text: string, full: string) => void }
 
 const listeners = new Map<string, (e: AiStreamEvent) => void>()
@@ -24,7 +34,7 @@ function runStream(start: (id: string) => void, { onDelta }: Handlers) {
       } else {
         listeners.delete(id)
         if (e.type === 'done') resolve(e.text)
-        else reject(new Error(e.message))
+        else reject(e.word ? new UnhiddenError(e.message, e.word) : new Error(e.message))
       }
     })
   })

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../../../common/defaults'
+import type { Product } from '../../../common/product'
 import type { AiStreamEvent, ChatRequest, ChatTurn, DataOp, Note, Recipe } from '../../../common/types'
 
 // The window's side of the chat, with the main process faked: window.oats records what would
@@ -8,7 +9,8 @@ import type { AiStreamEvent, ChatRequest, ChatTurn, DataOp, Note, Recipe } from 
 type Fake = { req: ChatRequest; emit: (e: AiStreamEvent) => void; aborted: boolean }
 const env = vi.hoisted(() => ({ streams: [] as Fake[], saved: [] as unknown[] }))
 
-vi.mock('./ai', () => ({
+vi.mock('./ai', async (original) => ({
+  ...(await original<typeof import('./ai')>()),
   streamChat: (req: ChatRequest, { onDelta }: { onDelta: (d: string, full: string) => void }) => {
     let full = ''
     let settle!: { resolve: (t: string) => void; reject: (e: Error) => void }
@@ -49,6 +51,8 @@ const {
   HISTORY_CHARS
 } = await import('./chat')
 const { useStore } = await import('./store')
+const { setProduct } = await import('./product')
+const hidesNames = (on: boolean) => setProduct({ features: { hidesNames: on } } as Product)
 
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
   id,
@@ -77,6 +81,7 @@ const state = () => useStore.getState()
 const chatOf = (id: string) => state().data!.chats.find((c) => c.id === id)!
 
 beforeEach(() => {
+  hidesNames(false)
   env.streams = []
   env.saved = []
   ;(globalThis as { window?: unknown }).window = {
@@ -301,6 +306,46 @@ describe('sendChat', () => {
     env.streams[0].emit({ type: 'error', message: 'Rate limited' })
     await settle()
     expect(chatOf(id).messages[1]).toMatchObject({ content: 'Part', status: 'error', error: 'Rate limited' })
+  })
+})
+
+describe('words that look like names', () => {
+  const unsure = vi.fn<(text: string) => Promise<string[]>>()
+  beforeEach(() => {
+    hidesNames(true)
+    Object.assign(window.oats, { unsureNames: unsure })
+    unsure.mockReset().mockResolvedValue(['Дрынза', 'Игра'])
+  })
+  const stream = (id: string) => state().chatStreams[id]
+
+  it('hold the question back until the user decides', async () => {
+    const id = sendChat({ text: 'Кто такая Дрынза?', scope: 'note', noteId: 'n1' })!
+    await settle()
+    expect(env.streams).toHaveLength(0)
+    expect(unsure.mock.calls[0][0]).toContain('Notes of n1')
+    expect(unsure.mock.calls[0][0]).toContain('Кто такая Дрынза?')
+    expect(stream(id).unsure?.words).toEqual(['Дрынза', 'Игра'])
+    stream(id).unsure!.send()
+    await settle()
+    expect(env.streams).toHaveLength(1)
+    expect(stream(id).unsure).toBeUndefined()
+  })
+
+  it('cancelled, nothing is sent and the question can be retried', async () => {
+    const id = sendChat({ text: 'q', scope: 'note', noteId: 'n1' })!
+    await settle()
+    stream(id).stop()
+    await settle()
+    expect(env.streams).toHaveLength(0)
+    expect(unanswered(chatOf(id), false)).toBe('stopped')
+  })
+
+  it('that can’t be looked for keep the question here', async () => {
+    unsure.mockRejectedValue(new Error("Error invoking remote method 'names:unsure': Error: Nothing was sent: x"))
+    const id = sendChat({ text: 'q', scope: 'note', noteId: 'n1' })!
+    await settle()
+    expect(env.streams).toHaveLength(0)
+    expect(chatOf(id).messages.at(-1)).toMatchObject({ status: 'error', error: 'Nothing was sent: x' })
   })
 })
 

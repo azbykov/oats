@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
   FileText,
   Folder,
   FolderPlus,
@@ -24,10 +25,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Note, NotionPageRef, Template } from '../../../common/types'
 import { errorMessage } from './Accounts'
-import { streamEnhance } from '../lib/ai'
-import { dayLabel, fullDate, noteTitle, timeLabel, transcriptText } from '../lib/format'
+import { streamEnhance, UnhiddenError } from '../lib/ai'
+import { dayLabel, daysSince, fullDate, noteTitle, timeLabel, transcriptText } from '../lib/format'
 import { htmlToMarkdown, markAuthorship, markdownToHtml } from '../lib/markdown'
+import { openSent, wordsToAsk } from '../lib/hidden'
 import { isMac } from '../lib/platform'
+import { product } from '../lib/product'
 import { stopTranscription } from '../lib/transcription'
 import { ruleFor } from '../lib/series'
 import { classifyNote } from '../lib/classify'
@@ -37,6 +40,7 @@ import { ChatDock } from './ChatPanel'
 import { FindField } from './FindField'
 import { GrainSpinner } from './Logo'
 import { NoteEditor } from './NoteEditor'
+import { UnhiddenActions, UnsureNamesBar } from './UnsureNames'
 import { TranscribePill, TranscriptDrawer } from './Transcription'
 import { Avatar, Button, Chip, IconButton, MenuItem, MenuLabel, Popover } from './ui'
 
@@ -402,6 +406,11 @@ export function NoteView({ id }: { id: string }) {
   const [showTranscript, setShowTranscript] = useState(false)
   const [generating, setGenerating] = useState<{ panelId: string; text: string; abort: () => void } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A word that could not be hidden from the model, and what to generate once the user decides on it.
+  const [unhidden, setUnhidden] = useState<{ word: string; template: Template } | null>(null)
+  // Words that look like names, shown before the session is sent.
+  const [unsure, setUnsure] = useState<{ words: string[]; template: Template } | null>(null)
+  const checking = useRef(false)
   const [copied, setCopied] = useState(false)
   // A generated tab the user edited, waiting for them to confirm deleting it.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
@@ -442,10 +451,25 @@ export function NoteView({ id }: { id: string }) {
   const panel = note.panels.find((p) => p.id === view)
   const mine = !panel
 
-  const generate = async (template: Template) => {
-    if (generating) return
+  /** `asked`: the user has just been shown the words that look like names. */
+  const generate = async (template: Template, asked = false) => {
+    if (generating || checking.current) return
     if (isRecordingThis) stopTranscription()
     setError(null)
+    setUnhidden(null)
+    setUnsure(null)
+    if (!asked) {
+      const now = useStore.getState().data!.notes.find((n) => n.id === id)!
+      checking.current = true
+      try {
+        const words = await wordsToAsk([now.title, now.notesMarkdown, transcriptText(now)])
+        if (words.length) return setUnsure({ words, template })
+      } catch (err) {
+        return setError(errorMessage(err))
+      } finally {
+        checking.current = false
+      }
+    }
     const panelId = uid()
     const current = useStore.getState().data!.notes.find((n) => n.id === id)!
     addPanel(id, { id: panelId, templateId: template.id, title: template.title, markdown: '', html: '', createdAt: new Date().toISOString() })
@@ -458,6 +482,7 @@ export function NoteView({ id }: { id: string }) {
         template,
         attendees: current.attendees,
         date: fullDate(current.createdAt),
+        daysAgo: daysSince(current.createdAt),
         needsTitle: !current.title.trim()
       },
       { onDelta: (_d, full) => setGenerating((g) => (g ? { ...g, text: full } : g)) }
@@ -479,6 +504,7 @@ export function NoteView({ id }: { id: string }) {
       removePanel(id, panelId)
       setView('mine')
       setError(err instanceof Error ? err.message : String(err))
+      if (err instanceof UnhiddenError) setUnhidden({ word: err.word, template })
     } finally {
       setGenerating(null)
       trackEnhancing(-1)
@@ -517,7 +543,7 @@ export function NoteView({ id }: { id: string }) {
 
   const defaultTemplate = templates.find((t) => t.id === note.templateId) ?? templates[0]
   const canGenerate = note.transcript.length > 0 || note.notesMarkdown.trim().length > 0
-  const showGenerate = canGenerate && note.panels.length === 0 && !generating && !isRecordingThis
+  const showGenerate = canGenerate && note.panels.length === 0 && !generating && !isRecordingThis && !unsure
   const streamingHtml =
     generating && generating.panelId === view
       ? markAuthorship(markdownToHtml(generating.text.replace(/^#\s+.+\n/, '')), note.notesMarkdown)
@@ -596,6 +622,16 @@ export function NoteView({ id }: { id: string }) {
                     <ExternalLink size={14} /> Open in Notion
                   </MenuItem>
                 )}
+                {product.features.hidesNames && (
+                  <MenuItem
+                    onClick={() => {
+                      close()
+                      openSent()
+                    }}
+                  >
+                    <EyeOff size={14} /> See what was sent
+                  </MenuItem>
+                )}
                 <MenuItem
                   danger
                   onClick={() => {
@@ -636,6 +672,15 @@ export function NoteView({ id }: { id: string }) {
           </div>
           <SeriesOfferBar note={note} />
           <FolderSuggestionBar note={note} recording={isRecordingThis} />
+          {unsure && (
+            <UnsureNamesBar
+              key={unsure.words.join()}
+              className="mb-6"
+              words={unsure.words}
+              onDone={() => generate(unsure.template, true)}
+              onCancel={() => setUnsure(null)}
+            />
+          )}
 
           {(note.panels.length > 0 || generating || findOpen) && (
             <div className="mb-5 flex items-center justify-between gap-2">
@@ -699,6 +744,7 @@ export function NoteView({ id }: { id: string }) {
               {error && (
                 <div className="mb-4 rounded-xl border border-hairline bg-fill-soft px-3.5 py-2.5 text-[13px] text-ink-danger">
                   {error}
+                  {unhidden && <UnhiddenActions word={unhidden.word} onDone={() => generate(unhidden.template)} />}
                 </div>
               )}
 

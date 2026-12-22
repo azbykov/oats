@@ -39,6 +39,7 @@ export const PAGES: Page[] = [
     visible: () => isMac || window.oats.platform === 'win32'
   },
   { id: 'ai', label: 'AI', aliases: ['model', 'provider', 'claude', 'openai'] },
+  { id: 'privacy', label: 'Privacy', aliases: ['names', 'anonymize', 'hidden', 'labels'], visible: () => product.features.hidesNames },
   { id: 'integrations', label: 'Integrations', aliases: ['notion', 'connectors'], visible: () => product.features.notion },
   { id: 'setup', label: 'Setup', aliases: ['permissions', 'status', 'checklist'] }
 ]
@@ -162,6 +163,12 @@ const SETTINGS = {
     page: 'ai',
     aliases: ['search by meaning', 'embeddings', 'e5', 'index']
   },
+
+  // Privacy
+  'names-hidden': { title: 'Names are hidden from the model', page: 'privacy', aliases: ['anonymize', 'pseudonym', 'labels', 'personal data'] },
+  'always-hide': { title: 'Always hide', page: 'privacy', aliases: ['names', 'words', 'dictionary', 'hide word'] },
+  'not-names': { title: 'Not names', page: 'privacy', aliases: ['allowed words', 'exceptions'] },
+  'last-sent': { title: 'What was sent', page: 'privacy', aliases: ['last request', 'prompt', 'log'] },
 
   // Integrations
   notion: { title: 'Notion', page: 'integrations', aliases: ['export', 'database'], visible: () => product.features.notion },

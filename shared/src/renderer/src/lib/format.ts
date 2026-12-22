@@ -35,6 +35,12 @@ export const timeLabel = (iso: string) =>
 export const fullDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
+/** Midnights since then: 1 is yesterday, however few hours ago. */
+export function daysSince(iso: string, now = new Date()) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  return Math.max(0, Math.round((day(now) - day(new Date(iso))) / 86_400_000))
+}
+
 export function clock(ms: number) {
   const s = Math.floor(ms / 1000)
   const m = Math.floor(s / 60)

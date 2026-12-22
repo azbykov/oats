@@ -874,6 +874,17 @@ function listDictations(limit = 1000): DictationEntry[] {
   }))
 }
 
+function knownPeople(): string[] {
+  const names = new Set<string>()
+  for (const r of open().prepare('SELECT attendees, speakers FROM notes').all() as { attendees: string; speakers: string | null }[]) {
+    for (const p of [...parse<{ name?: string }[]>(r.attendees, []), ...parse<{ name?: string }[]>(r.speakers, [])]) {
+      const name = p.name?.trim()
+      if (name) names.add(name)
+    }
+  }
+  return [...names]
+}
+
 function deleteDictations(ids?: string[]) {
   const d = open()
   if (!ids) d.exec('DELETE FROM dictations')
@@ -901,6 +912,7 @@ export const api: SiloApi = {
   compact,
   searchNotes,
   searchChats,
+  knownPeople,
   noteForIndex,
   allNoteIds,
   indexStats,

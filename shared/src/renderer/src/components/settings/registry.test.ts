@@ -29,6 +29,7 @@ test('Rye finds no Notion and no cloud transcription', () => {
   expect(ids('notion')).toEqual([])
   expect(ids('deepgram')).toEqual([])
   expect(registry.pageVisible('integrations')).toBe(false)
+  expect(ids('hide word')).toEqual(['always-hide'])
   expect(registry.settingVisible('speech-to-text', { mac: true, settings: settings() })).toBe(false)
 })
 
@@ -37,6 +38,9 @@ test('Oats finds them', async () => {
   const { setCloudTranscription } = await import('../../lib/cloud')
   setCloudTranscription({} as never)
   expect(ids('notion')).toEqual(['page:integrations', 'notion'])
+  // Oats hides nothing, so it doesn't speak of it.
+  expect(ids('hide word')).toEqual([])
+  expect(registry.pageVisible('privacy')).toBe(false)
   expect(ids('deepgram')).toContain('speech-to-text')
   expect(ids('deepgram', settings({ transcriptionProvider: 'deepgram' }))).toContain('deepgram-key')
 })

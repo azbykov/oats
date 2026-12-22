@@ -454,6 +454,10 @@ export interface Settings {
   suggestFolders: boolean
   /** Recurring meetings the user said no to a folder of their own for. */
   declinedSeriesFolders: string[]
+  /** Words never sent to the model, in any form (apps whose requests go through the anonymizer). */
+  hiddenWords: string[]
+  /** Words that look like names but aren't: not hidden by guesswork and not asked about again. */
+  allowedWords: string[]
 }
 
 /** A dictionary entry: the term, and how the model writes it when it gets it wrong. */
@@ -565,6 +569,8 @@ export interface ChatTurn {
   status?: 'completed' | 'cancelled' | 'error'
   /** What went wrong, with status "error". */
   error?: string
+  /** The word that could not be hidden from the model, when that was it. */
+  word?: string
   /** How many meetings were read out of how many were found ("Read 8 of 23 meetings"). */
   read?: { count: number; of: number }
   /** The model that answered, so an old chat shows which model said what. */
@@ -631,7 +637,16 @@ export interface AppData {
 export type AiStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'done'; text: string }
-  | { type: 'error'; message: string }
+  /** `word`: what could not be hidden, when that is why nothing was sent. */
+  | { type: 'error'; message: string; word?: string }
+
+/** What last went out to a model, exactly as it was sent: with labels in place of names. In memory only. */
+export interface SentRequest {
+  at: string
+  to: AiProvider
+  system: string
+  messages: ChatMessage[]
+}
 
 export interface EnhanceRequest {
   title: string
@@ -640,6 +655,8 @@ export interface EnhanceRequest {
   template: Template
   attendees: Attendee[]
   date: string
+  /** Full days since the meeting, for an app that doesn't give the model dates. */
+  daysAgo: number
   needsTitle: boolean
 }
 
@@ -650,6 +667,7 @@ export interface ChatMeeting {
   ref: string
   title: string
   date: string
+  daysAgo: number
   attendees: string
   notesMarkdown: string
   transcript: string

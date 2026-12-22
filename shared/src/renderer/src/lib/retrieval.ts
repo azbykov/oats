@@ -1,5 +1,5 @@
 import type { ChatMeeting, Note, SemanticHit } from '../../../common/types'
-import { clock, fullDate, mergeTranscript } from './format'
+import { clock, daysSince, fullDate, mergeTranscript } from './format'
 import { speakerName } from './speakers'
 
 // Picks the meetings a chat question is about, so a chat over many notes reads the relevant
@@ -171,6 +171,7 @@ export function chatContext(
       ref: refFor(note.id),
       title: note.title.trim() || 'Untitled',
       date: fullDate(note.createdAt),
+      daysAgo: daysSince(note.createdAt),
       attendees: [...note.attendees.map((a) => a.name), ...(note.speakers?.map((s) => s.name) ?? [])].join(', '),
       notesMarkdown,
       transcript,

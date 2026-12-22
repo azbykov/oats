@@ -35,6 +35,11 @@ asarUnpack:
   - "**/node_modules/@fugood/node-whisper-*/**"
   - "**/node_modules/onnxruntime-node/bin/**"
   - "**/node_modules/better-sqlite3-multiple-ciphers/prebuilds/**"
+# The name model (scripts/fetch-ner.mjs): without it Rye sends nothing to a model.
+extraResources:
+  - from: resources/ner
+    to: ner
+    filter: ['*.tar']
 mac:
   target: dir
   files:

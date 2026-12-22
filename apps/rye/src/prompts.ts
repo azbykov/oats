@@ -4,6 +4,10 @@ import type { ChatRequest, EnhanceRequest, Settings } from '../../../shared/src/
 // What Rye asks of the model. For now the same as Oats (apps/oats/src/prompts.ts): polished
 // notes from the user's notes and the transcript, and answers about past conversations.
 // Wording for therapy sessions comes with the client and the session templates.
+//
+// Names are hidden after this, in the finished text (install.ts). What is Rye's own here is
+// what no search would find: calendar dates, given as days ago, and the folder's name, which
+// is often the client's.
 
 const ENHANCE_SYSTEM = `You are an AI notepad for meetings.
 The user typed rough notes during a meeting while a transcript was captured.
@@ -34,12 +38,20 @@ function templateInstructions(req: EnhanceRequest) {
   return parts.join('\n\n')
 }
 
+/** "17 days ago, on a Saturday": enough to tell sessions apart, without the date itself. */
+function when(daysAgo: number) {
+  if (daysAgo <= 0) return 'today'
+  const day = new Date()
+  day.setDate(day.getDate() - daysAgo)
+  return `${daysAgo === 1 ? 'yesterday' : `${daysAgo} days ago`}, on a ${day.toLocaleDateString('en-US', { weekday: 'long' })}`
+}
+
 const whoIsMe = (settings: Settings) =>
   settings.userName.trim() ? `\nThe user's name is ${settings.userName.trim()}; "Me" refers to them.` : ''
 
 function enhance(req: EnhanceRequest, settings: Settings): Prompt {
   const attendees = req.attendees.map((a) => a.name).join(', ') || 'unknown'
-  const prompt = `<meeting title="${req.title || 'Untitled'}" date="${req.date}" attendees="${attendees}">
+  const prompt = `<meeting title="${req.title || 'Untitled'}" when="${when(req.daysAgo)}" attendees="${attendees}">
 <my_notes>
 ${req.notesMarkdown.trim() || '(no notes typed)'}
 </my_notes>
@@ -66,7 +78,7 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 function scopeNote(req: ChatRequest) {
   if (req.scope === 'note') return 'The user is asking about the one meeting below.'
   const total = `the user's ${req.searched} meeting${req.searched === 1 ? '' : 's'}`
-  const where = req.scope === 'folder' ? `${total} in the folder "${req.folderName ?? ''}"` : `all ${total}`
+  const where = req.scope === 'folder' ? `${total} in one folder` : `all ${total}`
   return req.context.length < req.searched
     ? `A search over ${where} picked the ${req.context.length} most relevant to the conversation, best match first; the rest were not included. If the answer may be in a meeting that is not here, say so.`
     : `These are ${where}, best match first.`
@@ -75,7 +87,7 @@ function scopeNote(req: ChatRequest) {
 function chat(req: ChatRequest, settings: Settings): Prompt {
   const meetings = req.context
     .map(
-      (m) => `<meeting ref="${m.ref}" title="${attr(m.title)}" date="${m.date}"${m.attendees ? ` people="${attr(m.attendees)}"` : ''}>
+      (m) => `<meeting ref="${m.ref}" title="${attr(m.title)}" when="${when(m.daysAgo)}"${m.attendees ? ` people="${attr(m.attendees)}"` : ''}>
 <notes>
 ${m.notesMarkdown.trim()}
 </notes>
@@ -86,7 +98,7 @@ ${m.transcript.trim()}
     )
     .join('\n')
   const system = `${CHAT_SYSTEM}${req.scope === 'note' ? '' : CITATIONS}${whoIsMe(settings)}
-Today is ${req.today}
+Meetings are dated by how long ago they were. You are not given calendar dates: if a question needs one, say so.
 
 ${scopeNote(req)}
 <meetings scope="${req.scope}">

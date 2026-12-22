@@ -141,7 +141,7 @@ export const product: Product = {
   settings: {},
   templates,
   recipes,
-  features: { notion: true, cloudTranscription: true },
+  features: { notion: true, cloudTranscription: true, hidesNames: false },
   strings: { liveIndicator: 'Live meeting indicator' },
   notion: { databaseTitle: 'Oats Notes', idProperty: 'Oats ID' }
 }

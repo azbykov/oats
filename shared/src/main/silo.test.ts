@@ -21,7 +21,7 @@ const PRODUCT: Product = {
   settings: {},
   templates: BUILT_IN_TEMPLATES,
   recipes: BUILT_IN_RECIPES,
-  features: { notion: true, cloudTranscription: true },
+  features: { notion: true, cloudTranscription: true, hidesNames: false },
   strings: { liveIndicator: 'Live indicator' },
   notion: { databaseTitle: 'Test Notes', idProperty: 'Test ID' }
 }
@@ -827,6 +827,16 @@ describe('embeddings', () => {
     await store.clearChunks()
     expect(await store.loadChunks()).toEqual([])
     expect(await store.indexStats()).toEqual({ indexed: 0, total: 1 })
+  })
+
+  it('lists everyone at any meeting and every speaker once', async () => {
+    const store = await launch()
+    expect(await store.knownPeople()).toEqual([])
+    await store.applyOps([
+      { type: 'note', note: record('a', { attendees: [{ name: 'Анна Ким', email: 'a@b.ru' }, { name: ' ' }], speakers: [{ id: 'sp1', name: 'Лев', embedding: [1] }] }) },
+      { type: 'note', note: record('b', { attendees: [{ name: 'Анна Ким' }], speakers: undefined }) }
+    ])
+    expect(await store.knownPeople()).toEqual(['Анна Ким', 'Лев'])
   })
 
   it('gives semantic search a note’s text, generated notes and transcript', async () => {

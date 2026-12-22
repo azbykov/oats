@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChatMessage, CliModel, CliStatus, Settings } from '../common/types'
@@ -66,12 +67,16 @@ export async function runCli(
   system: string,
   messages: ChatMessage[],
   signal: AbortSignal,
-  push: (delta: string) => void
+  push: (delta: string) => void,
+  /** Called when the request is handed to the CLI. */
+  sending: () => void = () => {},
+  /** The request went through the app's guard, so nothing the CLI has of its own may join it. */
+  guarded = false
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'oats-ai-'))
   try {
-    if (kind === 'claude') await runClaude(dir, settings, system, messages, signal, push)
-    else await runCodex(dir, settings, system, messages, signal, push)
+    if (kind === 'claude') await runClaude(dir, settings, system, messages, signal, push, sending)
+    else await runCodex(dir, settings, system, messages, signal, push, sending, guarded)
   } finally {
     rm(dir, { recursive: true, force: true }).catch(() => {})
   }
@@ -83,7 +88,8 @@ async function runClaude(
   system: string,
   messages: ChatMessage[],
   signal: AbortSignal,
-  push: (delta: string) => void
+  push: (delta: string) => void,
+  sending: () => void
 ) {
   // A file, because the chat system prompt carries every meeting and can outgrow argv.
   const systemFile = join(dir, 'system.md')
@@ -102,6 +108,7 @@ async function runClaude(
   ]
   let streamed = false
   let failure: string | undefined
+  sending()
   const exitError = await runLines('claude', args, promptFrom(messages), dir, signal, (event) => {
     if (event.type === 'stream_event' && event.event?.type === 'content_block_delta') {
       const delta = event.event.delta
@@ -123,21 +130,56 @@ function claudeAlias(model: string) {
   return /^claude-(opus|sonnet|haiku|fable)-/.exec(model)?.[1] ?? model
 }
 
+// What Codex adds to a prompt by itself, and the tools it could carry a session elsewhere with:
+// a guarded request gets none of them. Its config file (MCP servers, further instructions) is
+// left unread altogether. Set with -c, which skips the names a version doesn't know.
+const CODEX_GUARDED = [
+  '--ignore-user-config',
+  ...[
+    'include_environment_context=false',
+    'skills.include_instructions=false',
+    'web_search="disabled"',
+    ...['apps', 'plugins', 'shell_tool', 'unified_exec', 'view_image'].map((f) => `features.${f}=false`)
+  ].flatMap((o) => ['-c', o])
+]
+
+/**
+ * The user's own instructions for Codex, which it puts into every request and has no option
+ * to leave out (seen in 0.162). They may name people, so a guarded request doesn't go with them.
+ */
+function codexInstructions() {
+  const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+  return ['AGENTS.override.md', 'AGENTS.md'].map((f) => join(home, f)).find((f) => {
+    try {
+      return readFileSync(f, 'utf8').trim() !== ''
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code !== 'ENOENT'
+    }
+  })
+}
+
 async function runCodex(
   dir: string,
   { codexModel }: Settings,
   system: string,
   messages: ChatMessage[],
   signal: AbortSignal,
-  push: (delta: string) => void
+  push: (delta: string) => void,
+  sending: () => void,
+  guarded: boolean
 ) {
+  const instructions = guarded && codexInstructions()
+  if (instructions)
+    throw new Error(`Nothing was sent: Codex adds ${instructions} to every request, and names in it can't be hidden. Empty that file or pick another provider in Settings → AI.`)
   const args = ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-rules', '-s', 'read-only']
+  if (guarded) args.push(...CODEX_GUARDED)
   if (codexModel) args.push('-m', codexModel)
   args.push('-')
   // codex exec has no system prompt option, so the instructions lead the prompt.
   const prompt = `<instructions>\n${system}\n</instructions>\n\n${promptFrom(messages)}`
   let text = ''
   let failure: string | undefined
+  sending()
   const exitError = await runLines('codex', args, prompt, dir, signal, (event) => {
     if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) {
       const delta = (text ? '\n\n' : '') + event.item.text

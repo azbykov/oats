@@ -1,6 +1,7 @@
 import type { AppData, Chat, ChatMessage, ChatScope, ChatTurn, Note, Recipe } from '../../../common/types'
-import { streamChat } from './ai'
+import { streamChat, UnhiddenError } from './ai'
 import { fullDate, noteTitle } from './format'
+import { wordsToAsk } from './hidden'
 import { chatContext } from './retrieval'
 import { useStore } from './store'
 
@@ -185,7 +186,7 @@ async function answer(chatId: string) {
   let read: { count: number; of: number } | undefined
 
   // The answer is written to the chat once, when it ends: every delta would be hundreds of saves.
-  const finish = (status: ChatTurn['status'], content: string, error?: string) => {
+  const finish = (status: ChatTurn['status'], content: string, error?: string, word?: string) => {
     if (finished) return
     finished = true
     store().setChatStream(chatId, null)
@@ -195,7 +196,8 @@ async function answer(chatId: string) {
       createdAt: now(),
       status,
       ...(read && { read }),
-      ...(error && { error })
+      ...(error && { error }),
+      ...(word && { word })
     })
   }
 
@@ -234,9 +236,22 @@ async function answer(chatId: string) {
   read = chat.scope === 'note' ? undefined : { count: context.length, of: notes.length }
   store().patchChatStream(chatId, { read })
 
+  const { messages } = historyFor(chat.messages)
+  try {
+    const words = await wordsToAsk([...context.flatMap((m) => [m.title, m.notesMarkdown, m.transcript]), ...messages.map((m) => m.content)])
+    if (stopped) return
+    if (words.length) {
+      // Stopping here ends the answer, and nothing waits for this any more.
+      await new Promise<void>((send) => store().patchChatStream(chatId, { unsure: { words, send } }))
+      store().patchChatStream(chatId, { unsure: undefined })
+    }
+  } catch (err) {
+    return finish('error', '', (err as Error).message)
+  }
+
   const s = streamChat(
     {
-      messages: historyFor(chat.messages).messages,
+      messages,
       context,
       scope: chat.scope,
       folderName: data.folders.find((f) => f.id === chat.folderId)?.name,
@@ -251,6 +266,6 @@ async function answer(chatId: string) {
     const text = await s.promise
     finish(stopped ? 'cancelled' : 'completed', text)
   } catch (err) {
-    finish('error', store().chatStreams[chatId]?.content ?? '', (err as Error).message)
+    finish('error', store().chatStreams[chatId]?.content ?? '', (err as Error).message, err instanceof UnhiddenError ? err.word : undefined)
   }
 }

@@ -40,7 +40,7 @@ import {
   resetCalendarChoices,
   setCalendarEnabled
 } from './accounts'
-import { abort, chat, classify, enhance, listOpenAIModels } from './ai'
+import { abort, chat, classify, enhance, lastSent, listOpenAIModels } from './ai'
 import { cliStatus, listCodexModels, type CliKind } from './ai-cli'
 import * as asr from './asr'
 import { fetchCalendar } from './calendar'
@@ -350,6 +350,13 @@ function setupIpc() {
   })
   ipcMain.handle('ai:classify', (_e, req: FolderRequest) => classify(data.settings, req))
   ipcMain.on('ai:abort', (_e, id: string) => abort(id))
+  // What the user sees of the anonymizer; without one there is nothing to answer.
+  const { guard } = product
+  if (guard) {
+    ipcMain.handle('names:unsure', (_e, text: string) => guard.unsure(text))
+    ipcMain.handle('names:forms', (_e, words: string[]) => guard.forms(words))
+    ipcMain.handle('names:last-sent', () => lastSent())
+  }
   ipcMain.handle('ai:openai-models', () => listOpenAIModels(data.settings.openaiApiKey).catch(() => []))
   ipcMain.handle('ai:cli-status', (_e, kind: CliKind) => cliStatus(kind))
   ipcMain.handle('ai:codex-models', () => listCodexModels())

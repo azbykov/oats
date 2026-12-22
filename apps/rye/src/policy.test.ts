@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { expect, test } from 'vitest'
 import { DEFAULT_SETTINGS } from '../../../shared/src/common/defaults'
 import { product } from './product'
+import { prompts } from './prompts'
 
 // What Rye must not do, held in place: a session's audio and notes are health data, and
 // nothing here may send them off the computer on its own.
@@ -66,7 +67,7 @@ test('the page may connect to nothing but itself', () => {
 })
 
 test('cloud transcription and Notion are left out', () => {
-  expect(product.features).toEqual({ notion: false, cloudTranscription: false })
+  expect(product.features).toEqual({ notion: false, cloudTranscription: false, hidesNames: true })
 })
 
 test('the settings Rye starts from keep audio local and short-lived', () => {
@@ -74,4 +75,25 @@ test('the settings Rye starts from keep audio local and short-lived', () => {
   expect(settings.transcriptionProvider).toBe('whisper')
   expect(settings.keepAudioBackup).toBe(false)
   expect(product.audioRetentionDays).toBeLessThanOrEqual(7)
+})
+
+test('every request to a model goes through the anonymizer', async () => {
+  await import('./install')
+  const { product: installed } = await import('../../../shared/src/main/product')
+  expect(installed.guard?.hide).toBeTypeOf('function')
+  // Not something a setting decides.
+  expect(readFileSync(join(__dirname, 'install.ts'), 'utf8')).not.toMatch(/settings/i)
+})
+
+test('only one file talks to the models, and it asks the guard first', () => {
+  const main = reachable(join(__dirname, 'main.ts')).filter((f) => /\.tsx?$/.test(f))
+  const source = (f: string) => readFileSync(join(root, f), 'utf8')
+  expect(main.filter((f) => /from '(@anthropic-ai\/sdk|openai)'/.test(source(f)))).toEqual(['shared/src/main/ai.ts'])
+  expect(main.filter((f) => /\brunCli\(/.test(source(f))).sort()).toEqual(['shared/src/main/ai-cli.ts', 'shared/src/main/ai.ts'])
+  const ai = source('shared/src/main/ai.ts')
+  const calls = [...ai.matchAll(/await (?:runOpenAI|runCli|runAnthropic)\(/g)].map((m) => m.index)
+  expect(calls).toHaveLength(4)
+  expect(Math.min(...calls)).toBeGreaterThan(ai.indexOf('await product.guard?.hide(prompt)'))
+  // Sorting notes into folders would send them out on its own.
+  expect(prompts.folders).toBeUndefined()
 })

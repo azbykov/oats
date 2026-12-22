@@ -37,5 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dictationReplacements: [],
   dictationStyles: { email: 'formal', work: 'formal', personal: 'formal', ai: 'formal' },
   suggestFolders: true,
-  declinedSeriesFolders: []
+  declinedSeriesFolders: [],
+  hiddenWords: [],
+  allowedWords: []
 }

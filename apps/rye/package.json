@@ -6,12 +6,13 @@
   "description": "AI notepad for therapy sessions, for macOS and Windows",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "fetch-ner": "node ../../scripts/fetch-ner.mjs",
+    "dev": "npm run fetch-ner && electron-vite dev",
     "build": "electron-vite build",
-    "start": "electron-vite preview",
-    "dist:mac": "electron-vite build && electron-builder --mac --arm64 --config electron-builder.mac-arm64.yml && codesign --force --deep --sign - ../../dist/rye/mac-arm64/Rye.app",
-    "dist:mac-x64": "electron-vite build && electron-builder --mac --x64 --config electron-builder.mac-x64.yml && codesign --force --deep --sign - ../../dist/rye/mac/Rye.app",
-    "dist:win": "electron-vite build && electron-builder --win --config electron-builder.yml"
+    "start": "npm run fetch-ner && electron-vite preview",
+    "dist:mac": "npm run fetch-ner && electron-vite build && electron-builder --mac --arm64 --config electron-builder.mac-arm64.yml && codesign --force --deep --sign - ../../dist/rye/mac-arm64/Rye.app",
+    "dist:mac-x64": "npm run fetch-ner && electron-vite build && electron-builder --mac --x64 --config electron-builder.mac-x64.yml && codesign --force --deep --sign - ../../dist/rye/mac/Rye.app",
+    "dist:win": "npm run fetch-ner && electron-vite build && electron-builder --win --config electron-builder.yml"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.1.0",
@@ -21,6 +22,7 @@
     "@tiptap/suggestion": "^3.32.0",
     "better-sqlite3-multiple-ciphers": "13.0.3",
     "electron-updater": "^6.8.11",
+    "lvovich": "2.1.0",
     "onnxruntime-node": "^1.31.1",
     "openai": "^7.43.0",
     "sherpa-onnx-node": "1.13.8"

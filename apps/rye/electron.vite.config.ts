@@ -21,12 +21,13 @@ export default defineConfig({
         // oats-audio.js: the Node audio sidecar (whisper.cpp / sherpa-onnx), spawned
         // with ELECTRON_RUN_AS_NODE where the Swift one can't run. embedder.js: the
         // embedding model's utility process (semantic search). oats-silo.js: the
-        // database's utility process.
+        // database's utility process. anonymizer.js: hides names before a request to a model.
         input: {
           index: resolve(__dirname, 'src/main.ts'),
           'oats-audio': shared('sidecar/index.ts'),
           'oats-silo': shared('silo/index.ts'),
-          embedder: shared('main/embedder.ts')
+          embedder: shared('main/embedder.ts'),
+          anonymizer: shared('main/anonymizer/worker.ts')
         }
       }
     }

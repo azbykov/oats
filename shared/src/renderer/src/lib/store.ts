@@ -35,7 +35,7 @@ export type Route =
    */
   | { view: 'settings'; tab?: SettingsPage; setting?: string; sub?: string }
 
-export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'dictation' | 'ai' | 'integrations' | 'setup'
+export type SettingsPage = 'preferences' | 'calendar' | 'transcription' | 'dictation' | 'ai' | 'privacy' | 'integrations' | 'setup'
 
 export type RecordingStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'error'
 
@@ -45,6 +45,8 @@ export interface ChatStream {
   content: string
   /** Set once the search is done (not in a note's chat, which reads only that note). */
   read?: { count: number; of: number }
+  /** Words that look like names: the question waits for the user to decide on them, and has not been sent. */
+  unsure?: { words: string[]; send: () => void }
   /** Stops the answer; what came so far is saved as a stopped answer. */
   stop: () => void
 }
